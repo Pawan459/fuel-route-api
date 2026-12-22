@@ -10,6 +10,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.reply_memory import KEEP
+
 from .planner import plan_trip
 
 
@@ -44,7 +46,10 @@ class RouteView(APIView):
         query.is_valid(raise_exception=True)
         plan = plan_trip(**query.validated_data)
         page = f"{reverse('map')}?{urlencode(query.validated_data)}"
-        return Response({"map_url": request.build_absolute_uri(page), **plan})
+        response = Response({"map_url": request.build_absolute_uri(page), **plan})
+        if not plan["meta"]["routing_calls"]:
+            response["Cache-Control"] = KEEP
+        return response
 
 
 def map_page(request: HttpRequest) -> HttpResponse:
