@@ -1,0 +1,499 @@
+{
+  "info": {
+    "name": "Fuel route API",
+    "description": "Set base_url if the server is not on http://127.0.0.1:8000.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Coast to coast",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Seven stops. Compare fuel.total_cost with fuel.lowest_possible.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=New York, NY&finish=Los Angeles, CA",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "New York, NY"
+            },
+            {
+              "key": "finish",
+              "value": "Los Angeles, CA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Same trip again, from the cache",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "pm.test(\"no routing call\", () => pm.expect(body.meta.routing_calls).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "meta.routing_calls is 0.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=New York, NY&finish=Los Angeles, CA",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "New York, NY"
+            },
+            {
+              "key": "finish",
+              "value": "Los Angeles, CA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Same trip, pure lowest price",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "pm.test(\"this is the lowest price\", () => pm.expect(body.fuel.total_cost).to.be.closeTo(body.fuel.lowest_possible.total_cost, 0.1));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "stop_cost=0 accepts any number of stops.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=New York, NY&finish=Los Angeles, CA&stop_cost=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "New York, NY"
+            },
+            {
+              "key": "finish",
+              "value": "Los Angeles, CA"
+            },
+            {
+              "key": "stop_cost",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Short trip",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "pm.test(\"nothing bought\", () => pm.expect(body.fuel.total_cost).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "A full tank covers it, so nothing is bought.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Dallas, TX&finish=Austin, TX",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Dallas, TX"
+            },
+            {
+              "key": "finish",
+              "value": "Austin, TX"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Short trip with an empty tank",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "pm.test(\"every gallon bought\", () => pm.expect(body.fuel.gallons_bought).to.be.closeTo(body.fuel.gallons_burned, 0.01));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Every gallon is bought.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Dallas, TX&finish=Austin, TX&start_gallons=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Dallas, TX"
+            },
+            {
+              "key": "finish",
+              "value": "Austin, TX"
+            },
+            {
+              "key": "start_gallons",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Coordinates as input",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=47.6062,-122.3321&finish=25.7617,-80.1918",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "47.6062,-122.3321"
+            },
+            {
+              "key": "finish",
+              "value": "25.7617,-80.1918"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Ambiguous city",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"400 ambiguous_place\", () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().error.code).to.eql(\"ambiguous_place\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "The error lists the places to choose from.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Springfield&finish=Denver, CO",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Springfield"
+            },
+            {
+              "key": "finish",
+              "value": "Denver, CO"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Outside the USA",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"400 outside_usa\", () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().error.code).to.eql(\"outside_usa\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Toronto, ON&finish=Denver, CO",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Toronto, ON"
+            },
+            {
+              "key": "finish",
+              "value": "Denver, CO"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "9. No fuel for too long",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"422 fuel_gap\", () => {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().error.code).to.eql(\"fuel_gap\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "The price file has no station on I-5 between Oregon and Mexico.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Seattle, WA&finish=San Diego, CA",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Seattle, WA"
+            },
+            {
+              "key": "finish",
+              "value": "San Diego, CA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. No road",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"422 no_route\", () => {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().error.code).to.eql(\"no_route\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Honolulu, HI&finish=Los Angeles, CA",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Honolulu, HI"
+            },
+            {
+              "key": "finish",
+              "value": "Los Angeles, CA"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

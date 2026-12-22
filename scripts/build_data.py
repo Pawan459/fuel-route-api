@@ -15,7 +15,7 @@ import tempfile
 import urllib.request
 import zipfile
 from collections import defaultdict
-from math import cos, hypot, radians
+from math import cos, hypot, pi, radians, sqrt
 from pathlib import Path
 
 import shapefile
@@ -38,6 +38,8 @@ LEGAL_ENDING = re.compile(
 )
 # The Census name is not the name people use.
 RENAMED = {"Boise City": "Boise", "Urban Honolulu": "Honolulu"}
+# Not a Census place, but far better known than the two hamlets of the same name in the state.
+WELL_KNOWN = {("Brooklyn", "Kings", "NY")}
 
 
 def download(url: str) -> zipfile.ZipFile:
@@ -76,7 +78,9 @@ def build_places() -> None:
         if row["USPS"] in STATE_CODES:
             for name in census_names(row["NAME"]):
                 point = float(row["INTPTLAT"]), float(row["INTPTLONG"])
-                census[name_key(name), row["USPS"]].append((name, point))
+                # Twice the radius of a circle with the area of the town.
+                reach = max(15, 2 * sqrt(float(row["ALAND_SQMI"]) / pi))
+                census[name_key(name), row["USPS"]].append((name, point, reach))
 
     gnis = defaultdict(list)
     for row in rows(download(GNIS_URL)):
@@ -93,17 +97,21 @@ def build_places() -> None:
     for key, state in sorted(census.keys() | gnis.keys()):
         named = gnis.get((key, state), [])
         if (key, state) not in census:
-            result += [(name, county, state, *point, 0) for name, county, point in named]
+            for name, county, point in named:
+                official = (name, county, state) in WELL_KNOWN
+                result.append((name, county, state, *point, int(official)))
             continue
-        for name, center in census[key, state]:
-            # GNIS points at the town centre, Census at the middle of the area. Take GNIS when
-            # it has the same town.
+        for name, center, reach in census[key, state]:
+            # GNIS points at the town centre, Census at the middle of the area, which can be a
+            # mountain (Anchorage). Take GNIS when it has the same town.
             county, point = "", center
             if named:
                 _, near_county, near = min(named, key=lambda n: miles(n[2], center))
-                if miles(near, center) < 15:
+                if miles(near, center) < reach:
                     county, point = near_county, near
-            result.append((name, county, state, *point, 1))
+            place = (name, county, state, *point, 1)
+            if place not in result[-3:]:  # some towns have two Census entries
+                result.append(place)
 
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")

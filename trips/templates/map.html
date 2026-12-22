@@ -43,9 +43,14 @@
   .pin.end { background: var(--ink); }
   #map { min-height: 0; background: #e8ecf0; }
   @media (max-width: 760px) {
-    body { height: auto; display: block; }
-    aside { border: 0; padding: 16px; }
-    #map { height: 55dvh; }
+    /* One column, with the map between the total and the list of stops. */
+    body { height: auto; display: flex; flex-direction: column; }
+    aside { display: contents; }
+    aside > * { margin-inline: 16px; }
+    h1 { margin-top: 16px; }
+    #map { height: 55dvh; margin-top: 12px; }
+    #stops { order: 1; margin-block: 0 16px; }
+    li:first-child button { border-top: 0; }
   }
 </style>
 </head>
@@ -86,7 +91,8 @@ const map = L.map("map").setView([39.5, -98.35], 4);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ' +
-    'contributors | Route: <a href="https://project-osrm.org/">OSRM</a>',
+    'contributors, <a href="https://www.openstreetmap.org/fixthemap">fix the map</a> | ' +
+    'Route: <a href="https://project-osrm.org/">OSRM</a>',
 }).addTo(map);
 const drawing = L.featureGroup().addTo(map);
 
