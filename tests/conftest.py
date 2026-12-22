@@ -1,16 +1,17 @@
 import numpy as np
 import pytest
 
+from trips import places as place_search
 from trips import planner, routing
 from trips.models import FuelStation, Place
 from trips.names import name_key
 
 
-def encode_polyline(points, precision=6):
+def encode_polyline(points):
     """The slow, obvious encoder. It checks the vectorised decoder and builds fake routes."""
     out, previous = [], (0, 0)
     for point in points:
-        current = tuple(round(value * 10**precision) for value in point)
+        current = tuple(round(value * 1e5) for value in point)
         for now, before in zip(current, previous, strict=True):
             number = (now - before) << 1
             number = ~number if number < 0 else number
@@ -46,6 +47,7 @@ def clean_caches(settings):
     }
     routing.cache.clear()
     planner.all_stations.cache_clear()
+    place_search._resolve.cache_clear()
 
 
 @pytest.fixture

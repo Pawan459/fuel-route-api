@@ -11,7 +11,7 @@ from django.conf import settings
 
 from .errors import NoPlanError, NoStationsError, PlaceError
 from .fuel import FuelGapError, Purchase, Station, plan_fuel
-from .geo import nearest, within
+from .geo import chord_to_miles, unit_vectors, within
 from .models import FuelStation
 from .places import Location, resolve
 from .routing import Route, get_route
@@ -19,24 +19,28 @@ from .routing import Route, get_route
 
 @lru_cache(maxsize=1)
 def all_stations() -> tuple[list[FuelStation], np.ndarray]:
-    """The whole table, kept in memory. Restart the server after `manage.py load_data`."""
+    """The whole table and the unit vector of every station, kept in memory.
+
+    Restart the server after `manage.py load_data`.
+    """
     stations = list(FuelStation.objects.all())
     if not stations:  # an exception is not cached, so the next request looks again
         raise NoStationsError("No fuel stations are loaded. Run: manage.py load_data", "no_data")
-    return stations, np.array([(s.lat, s.lon) for s in stations])
+    return stations, unit_vectors(np.array([(s.lat, s.lon) for s in stations]))
 
 
 def stations_on_route(route: Route) -> list[Station]:
     """Stations inside the corridor. `info` is the database row and its distance to the route."""
-    stations, positions = all_stations()
+    stations, vectors = all_stations()
     corridor = settings.CORRIDOR_MILES
-    rows, samples, offsets = within(positions, route.samples, route.sample_miles, corridor)
-    miles = route.sample_miles[samples]
+    rows, vertices, offsets = within(vectors, route.vectors, route.step_miles, corridor)
+    miles = vertices * route.step_miles
     # A station near the start can be used before leaving, which matters with an empty tank.
-    miles[nearest(positions[rows], route.samples[:1])[1] <= corridor] = 0
+    from_start = chord_to_miles(np.linalg.norm(vectors[rows] - route.vectors[0], axis=1))
+    miles[from_start <= corridor] = 0
     return [
-        Station(float(mile), stations[row].price, (stations[row], float(offset)))
-        for row, mile, offset in zip(rows, miles, offsets, strict=True)
+        Station(mile, stations[row].price, (stations[row], offset))
+        for row, mile, offset in zip(rows.tolist(), miles.tolist(), offsets.tolist(), strict=True)
     ]
 
 
@@ -187,11 +191,10 @@ def geojson(
             "properties": {"kind": kind, **properties},
         }
 
-    line = np.round(route.line[:, ::-1], 5).tolist()
     return {
         "type": "FeatureCollection",
         "features": [
-            feature("route", "LineString", line),
+            feature("route", "LineString", route.line),
             feature("start", "Point", [start.lon, start.lat], label=start.label),
             feature("finish", "Point", [finish.lon, finish.lat], label=finish.label),
             *(

@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from django.conf import settings
@@ -67,6 +68,7 @@ def resolve(text: str, field: str) -> Location:
         raise
 
 
+@lru_cache(maxsize=4096)
 def _resolve(text: str) -> Location:
     if match := COORDINATES.fullmatch(text):
         lat, lon = float(match[1]), float(match[2])

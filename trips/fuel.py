@@ -8,13 +8,13 @@ oldest fuel first. A tank holds 500 miles, so the fuel burnt at mile m was bough
 cheapest chain is a shortest path. README.md has the proof.
 """
 
-from bisect import bisect_left
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import inf
 from typing import Any
 
 EPSILON = 1e-9
+TIE_BREAK = 1e-6  # dollars per stop: of two plans at the same price, the one with fewer stops wins
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,15 @@ class FuelGapError(Exception):
         super().__init__(f"No fuel between mile {mile:.0f} and mile {next_mile:.0f}")
 
 
+@dataclass(slots=True)
+class _Option:
+    """Burning one station's fuel right now."""
+
+    station: Station
+    paid: float  # the least that all fuel burnt so far can cost, if this one is burnt now
+    chain: tuple  # (station, the mile where its segment begins, the chain before it)
+
+
 def plan_fuel(
     stations: Iterable[Station],
     trip_miles: float,
@@ -54,47 +63,47 @@ def plan_fuel(
     """
     if trip_miles <= start_miles:
         return []
-
-    # Two stations at the same mile: only the cheaper one can matter.
-    station_at: dict[float, Station] = {}
-    for station in stations:
-        known = station_at.get(station.mile)
-        if station.mile < trip_miles and (known is None or station.price < known.price):
-            station_at[station.mile] = station
-
+    ahead = sorted((s for s in stations if s.mile < trip_miles), key=lambda s: (s.mile, s.price))
     # A segment can only start or end where a station appears or where its fuel runs out.
-    points = {start_miles, trip_miles, *station_at}
-    points |= {mile + range_miles for mile in station_at if mile + range_miles < trip_miles}
-    miles = sorted(points)
+    borders = {start_miles, trip_miles}
+    borders.update(mile for s in ahead for mile in (s.mile, s.mile + range_miles))
 
-    # cost[m]: cheapest way to have bought all the fuel burnt up to mile m.
-    cost: dict[float, float] = {start_miles: 0.0}
-    came_from: dict[float, tuple[float, Station]] = {}
-    for i, end in enumerate(miles):
-        if end <= start_miles:
-            continue
-        cheapest: Station | None = None
-        best = inf
-        for begin in miles[bisect_left(miles, end - range_miles - EPSILON) : i]:
-            here = station_at.get(begin)
-            if here and (cheapest is None or here.price < cheapest.price):
-                cheapest = here
-            if cheapest is None or begin not in cost:
-                continue
-            total = cost[begin] + stop_cost + cheapest.price * (end - begin) / mpg
-            if total < best - EPSILON:
-                best = cost[end] = total
-                came_from[end] = (begin, cheapest)
+    options: list[_Option] = []
+    paid, chain, here, seen = 0.0, (), start_miles, 0
+    for mile in sorted(mile for mile in borders if start_miles <= mile <= trip_miles):
+        if mile > start_miles:
+            options = [o for o in options if o.station.mile + range_miles >= mile - EPSILON]
+            if not options:
+                raise FuelGapError(here, ahead[seen].mile if seen < len(ahead) else trip_miles)
+            cheapest = options[0]
+            for option in options:
+                option.paid += option.station.price * (mile - here) / mpg
+                if option.paid < cheapest.paid:
+                    cheapest = option
+            paid, chain, here = cheapest.paid, cheapest.chain, mile
 
-    if trip_miles not in cost:
-        reached = max(cost)
-        raise FuelGapError(reached, min((m for m in station_at if m > reached), default=trip_miles))
+        while seen < len(ahead) and ahead[seen].mile <= mile:
+            options.append(_Option(ahead[seen], inf, ()))
+            seen += 1
+
+        # Every station in range can take over here, for the price of a stop. One that would have
+        # to is worth keeping only if it is cheaper than all later ones, because they last longer.
+        takeover = paid + max(stop_cost, TIE_BREAK)
+        lowest, kept = inf, []
+        for option in reversed(options):
+            if option.paid > takeover - EPSILON:
+                if option.station.price >= lowest:
+                    continue
+                if option.paid > takeover + EPSILON:
+                    option.paid, option.chain = takeover, (option.station, mile, chain)
+            lowest = min(lowest, option.station.price)
+            kept.append(option)
+        options = kept[::-1]
 
     # Walk the chain backwards and add up the gallons bought at each station.
     gallons: dict[Station, float] = {}
-    mile = trip_miles
-    while mile > start_miles:
-        begin, station = came_from[mile]
-        gallons[station] = gallons.get(station, 0) + (mile - begin) / mpg
-        mile = begin
+    while chain:
+        station, begin, chain = chain
+        gallons[station] = gallons.get(station, 0) + (here - begin) / mpg
+        here = begin
     return [Purchase(s, gallons[s]) for s in sorted(gallons, key=lambda s: s.mile)]

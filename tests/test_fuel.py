@@ -63,6 +63,11 @@ def test_matches_brute_force_on_random_trips():
         else:
             plan = plan_fuel(stations, trip, **options)
             assert drive(plan, trip, start, tank, stop_cost) == pytest.approx(expected)
+            if stop_cost == 0:
+                # Many plans can share the lowest price. A tiny stop cost counts the stops of the
+                # one with the fewest.
+                fewest = (brute_force(stations, trip, start, tank, 1e-4) - expected) / 1e-4
+                assert len(plan) == round(fewest)
             solved += 1
     # Make sure that the random cases cover both outcomes well.
     assert solved > 5000 and impossible > 5000
@@ -99,6 +104,10 @@ def test_buys_ahead_past_a_dear_station():
 
 def test_stations_exactly_one_tank_apart():
     assert plan([(500, 3.0), (1000, 4.0)], 1500) == [(500, 50), (1000, 50)]
+
+
+def test_equal_prices_do_not_add_a_stop():
+    assert plan([(100, 3.0), (300, 3.0), (450, 3.0)], 900) == [(450, 40)]
 
 
 def test_same_mile_uses_the_cheaper_price():

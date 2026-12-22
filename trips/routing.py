@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .errors import NoPlanError, RoutingUnavailableError
-from .geo import decode_polyline, resample, simplify
+from .geo import decode_polyline, resample, simplify, unit_vectors
 
 METERS_PER_MILE = 1609.344
 SAMPLE_MILES = 0.5  # spacing of the points that stations are matched against
@@ -20,8 +20,11 @@ DRAWING_TOLERANCE_MILES = 0.02  # about 30 m, invisible on the map
 MAX_SNAP_MILES = 10  # farther than this from any road is not a usable start
 
 # One shared client keeps the connection open, which saves a TLS handshake per call.
+# httpx closes it after 5 idle seconds unless told otherwise.
 client = httpx.Client(
-    timeout=settings.OSRM_TIMEOUT_SECONDS, headers={"User-Agent": settings.OSRM_USER_AGENT}
+    timeout=settings.OSRM_TIMEOUT_SECONDS,
+    headers={"User-Agent": settings.OSRM_USER_AGENT},
+    limits=httpx.Limits(keepalive_expiry=60),
 )
 
 
@@ -29,15 +32,15 @@ client = httpx.Client(
 class Route:
     miles: float
     hours: float
-    line: np.ndarray  # for drawing
-    samples: np.ndarray  # evenly spaced, for matching stations
-    sample_miles: np.ndarray
+    line: np.ndarray  # longitude, latitude, ready to be drawn
+    vectors: np.ndarray  # unit vectors at even steps along the route, for matching stations
+    step_miles: float  # from one vector to the next
 
 
 def get_route(start: tuple[float, float], finish: tuple[float, float]) -> tuple[Route, float]:
     """The route and the seconds spent on the network, which is 0 if the route was cached."""
     # 4 decimals is about 10 m.
-    key = "route:v1:" + ":".join(f"{value:.4f}" for value in (*start, *finish))
+    key = "route:v2:" + ":".join(f"{value:.4f}" for value in (*start, *finish))
     route = cache.get(key)
     if route is not None:
         return route, 0.0
@@ -53,7 +56,8 @@ def fetch_route(start: tuple[float, float], finish: tuple[float, float]) -> dict
     """One OSRM call. https://project-osrm.org/docs/v5.24.0/api/#route-service"""
     (lat1, lon1), (lat2, lon2) = start, finish
     url = f"{settings.OSRM_URL}/route/v1/driving/{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}"
-    params = {"overview": "full", "geometries": "polyline6", "generate_hints": "false"}
+    # "polyline" has 5 decimals. With "polyline6" the answer is 40% larger and takes 0.15 s longer.
+    params = {"overview": "full", "geometries": "polyline", "generate_hints": "false"}
     try:
         response = client.get(url, params=params)
         payload = response.json()
@@ -79,9 +83,8 @@ def build_route(payload: dict) -> Route:
     best = payload["routes"][0]
     miles = best["distance"] / METERS_PER_MILE
     points = decode_polyline(best["geometry"])
-    samples, sample_miles = resample(points, SAMPLE_MILES)
-    if sample_miles[-1] > 0:
-        # Our sum of straight pieces is about 0.2% short of OSRM's length. Use OSRM's.
-        sample_miles = sample_miles * (miles / sample_miles[-1])
-    line = simplify(points, DRAWING_TOLERANCE_MILES)
-    return Route(miles, best["duration"] / 3600, line, samples, sample_miles)
+    samples, _ = resample(points, SAMPLE_MILES)
+    # Our sum of straight pieces is about 0.2% short of OSRM's length, so OSRM's is divided.
+    step_miles = miles / (len(samples) - 1)
+    line = np.round(simplify(points, DRAWING_TOLERANCE_MILES)[:, ::-1], 5)
+    return Route(miles, best["duration"] / 3600, line, unit_vectors(samples), step_miles)
