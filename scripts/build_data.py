@@ -1,0 +1,134 @@
+"""Rebuild data/places.csv.gz and data/usa_outline.json from their public-domain sources.
+
+You only need this to refresh the data; both results are committed.
+
+    uv run python scripts/build_data.py
+"""
+
+import csv
+import gzip
+import io
+import json
+import re
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from collections import defaultdict
+from math import cos, hypot, radians
+from pathlib import Path
+
+import shapefile
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from trips.names import STATE_CODES, STATES, name_key  # noqa: E402
+
+CENSUS = "https://www2.census.gov/geo"
+PLACES_URL = f"{CENSUS}/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip"
+OUTLINE_URL = f"{CENSUS}/tiger/GENZ2025/shp/cb_2025_us_nation_5m.zip"
+GNIS_URL = (
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/Topical/"
+    "PopulatedPlaces_National_Text.zip"
+)
+
+LEGAL_ENDING = re.compile(
+    r"\s+(city and borough|city|town|village|borough|CDP|municipality|corporation"
+    r"|urban county|metro township)$"
+)
+# The Census name is not the name people use.
+RENAMED = {"Boise City": "Boise", "Urban Honolulu": "Honolulu"}
+
+
+def download(url: str) -> zipfile.ZipFile:
+    print("downloading", url)
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return zipfile.ZipFile(io.BytesIO(response.read()))
+
+
+def rows(archive: zipfile.ZipFile):
+    name = next(n for n in archive.namelist() if n.endswith(".txt"))
+    yield from csv.DictReader(
+        io.TextIOWrapper(archive.open(name), encoding="utf-8-sig"), delimiter="|"
+    )
+
+
+def miles(a, b) -> float:
+    return 69 * hypot(a[0] - b[0], (a[1] - b[1]) * cos(radians(a[0])))
+
+
+def census_names(raw: str) -> list[str]:
+    """'San Buenaventura (Ventura) city' gives both names; 'Athens-Clarke County unified
+    government (balance)' gives 'Athens'."""
+    merged = "(balance)" in raw or "government" in raw or re.search(r"[-/].* county$", raw, re.I)
+    name = raw.replace(" (balance)", "")
+    if merged:
+        return [LEGAL_ENDING.sub("", re.split(r"[-/,]", name)[0])]
+    name = LEGAL_ENDING.sub("", name)
+    if match := re.fullmatch(r"(.+?) \((.+)\)", name):
+        return [match[1], match[2]]
+    return [RENAMED.get(name, name)]
+
+
+def build_places() -> None:
+    census = defaultdict(list)
+    for row in rows(download(PLACES_URL)):
+        if row["USPS"] in STATE_CODES:
+            for name in census_names(row["NAME"]):
+                point = float(row["INTPTLAT"]), float(row["INTPTLONG"])
+                census[name_key(name), row["USPS"]].append((name, point))
+
+    gnis = defaultdict(list)
+    for row in rows(download(GNIS_URL)):
+        state = STATES.get(row["state_name"].lower())
+        point = float(row["prim_lat_dec"] or 0), float(row["prim_long_dec"] or 0)
+        if not state or not any(point) or "(historical)" in row["feature_name"]:
+            continue
+        same_name = gnis[name_key(row["feature_name"]), state]
+        # GNIS sometimes lists one community twice.
+        if all(miles(point, other[2]) > 3 for other in same_name):
+            same_name.append((row["feature_name"], row["county_name"], point))
+
+    result = []
+    for key, state in sorted(census.keys() | gnis.keys()):
+        named = gnis.get((key, state), [])
+        if (key, state) not in census:
+            result += [(name, county, state, *point, 0) for name, county, point in named]
+            continue
+        for name, center in census[key, state]:
+            # GNIS points at the town centre, Census at the middle of the area. Take GNIS when
+            # it has the same town.
+            county, point = "", center
+            if named:
+                _, near_county, near = min(named, key=lambda n: miles(n[2], center))
+                if miles(near, center) < 15:
+                    county, point = near_county, near
+            result.append((name, county, state, *point, 1))
+
+    text = io.StringIO()
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(["name", "county", "state", "lat", "lon", "official"])
+    for name, county, state, lat, lon, official in result:
+        writer.writerow([name, county, state, f"{lat:.4f}", f"{lon:.4f}", official])
+    target = ROOT / "data" / "places.csv.gz"
+    target.write_bytes(gzip.compress(text.getvalue().encode(), mtime=0))
+    print(f"{target.name}: {len(result)} places, {target.stat().st_size / 1e6:.1f} MB")
+
+
+def build_outline() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        download(OUTLINE_URL).extractall(folder)
+        shape = shapefile.Reader(str(next(Path(folder).glob("*.shp")))).shape(0)
+    ends = [*shape.parts[1:], len(shape.points)]
+    rings = [
+        [[round(x, 4), round(y, 4)] for x, y in shape.points[begin:end]]
+        for begin, end in zip(shape.parts, ends, strict=True)
+    ]
+    target = ROOT / "data" / "usa_outline.json"
+    target.write_text(json.dumps({"rings": rings}, separators=(",", ":")))
+    print(f"{target.name}: {len(rings)} rings, {target.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    build_places()
+    build_outline()
