@@ -65,7 +65,7 @@ The answer, shortened:
     }
   ],
   "map": {"type": "FeatureCollection", "features": ["the route, both ends and every stop"]},
-  "meta": {"routing_calls": 1, "routing_ms": 930.5, "compute_ms": 45.8}
+  "meta": {"routing_calls": 1, "routing_ms": 878.0, "compute_ms": 77.3}
 }
 ```
 
@@ -88,6 +88,8 @@ geo.py       stations within 5 miles of the route, and the mile of each
 fuel.py      stations + distance -> where to buy and how much
 planner.py   runs the four steps and builds the response
 ```
+
+Around it, `config/reply_memory.py` answers a repeated question without doing any of this.
 
 **One call.** Free geocoders are slow and limited, so places are looked up in a table in this
 repository, and the 6,597 stations are located once, when the data is loaded. The only thing
@@ -123,7 +125,7 @@ real driving.
    gets more miles. The cost never rises, and the slide ends at a station, at the end of a tank,
    or when a segment is empty, which saves a stop.
 6. The cheapest chain of segments over those borders is a shortest path. That is `plan_fuel` in
-   `trips/fuel.py`.
+   `trips/fuel.py`. Of several plans at the same price, it returns one with the fewest stops.
 
 **Why `stop_cost` is 5.** The aim is mostly the lowest cost, so price leads,
 but the strict minimum sends the driver off the highway for as little as half a gallon: over ten trips
@@ -144,12 +146,28 @@ gunicorn (2 workers, 4 threads) in a container limited to 3 CPUs, on a laptop bu
 
 | | requests | p50 | p95 |
 |---|---|---|---|
-| New route, total | 10 | 384 ms | 1,196 ms |
-| of which the routing call | 10 | 340 ms | 1,048 ms |
-| of which our own work | 10 | 46 ms | 441 ms |
-| Route seen before | 300 | 19 ms | 72 ms |
+| New route | 10 | 360 ms | 625 ms |
+| of which the routing call | 10 | 331 ms | 522 ms |
+| of which our own work | 10 | 29 ms | 103 ms |
+| Known route, new question (another tank, another `stop_cost`) | 300 | 9 ms | 20 ms |
+| Repeated question | 3,000 | 0.4 ms | 1.6 ms |
 
-Our own slowest requests are the first one in each worker, which loads the stations into memory.
+A repeated question takes less than a microsecond of our own time (0.74 µs). The rest of its 0.4 ms is
+the web server and the network stack. What makes the difference:
+
+- **Finished replies stay in memory** (`config/reply_memory.py`), already compressed. They are found
+  before Django starts to work. A reply from memory has an `Age` header with its age in seconds.
+  Only a reply without a routing call is kept, so `routing_calls: 1` is never repeated.
+- **The routing call is as small as it can be.** Five decimals instead of six save 0.15 s from coast to
+  coast. The connection stays open for a minute, which saves a handshake of 0.4 s.
+- **The plan needs one pass.** `plan_fuel` walks along the route once, and drops every station that a later
+  and cheaper one replaces. That leaves about four to compare at a time.
+- **The geometry works on whole arrays.** Simplifying a line of 35,000 points went from 250 ms to 15,
+  by splitting all its pieces at once.
+- **Nothing is left for the first visitor.** Each worker loads the code and the stations when it starts.
+
+After `load_data`, restart the server. A browser can still show a repeated trip from its own cache for
+up to an hour (`Cache-Control: max-age=3600`).
 
 ## Assumptions
 
