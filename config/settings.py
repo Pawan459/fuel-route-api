@@ -66,7 +66,12 @@ TANK_GALLONS = VEHICLE_RANGE_MILES / MILES_PER_GALLON
 # How far a station's city may be from the route. See README, "Which stations are on the route".
 CORRIDOR_MILES = 5
 
-# A stop must save at least this much to be worth making. 0 gives the pure price optimum.
+# When a name fits several places, the largest is used if it has this many times the people of the
+# next one. Otherwise the caller has to choose. See README, "Names that fit several places".
+DOMINANT_RATIO = 10
+
+# A stop must save at least this many dollars to be worth making. 0 gives the strict price minimum.
+# See README, "Why stop_cost is 5".
 DEFAULT_STOP_COST = 5
 
 # Any server that speaks the OSRM HTTP API works here.

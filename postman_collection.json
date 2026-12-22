@@ -168,7 +168,7 @@
       }
     },
     {
-      "name": "4. Short trip",
+      "name": "4. Short trip: no stop, and why",
       "event": [
         {
           "listen": "test",
@@ -186,7 +186,11 @@
               "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
               "});",
               "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
-              "pm.test(\"nothing bought\", () => pm.expect(body.fuel.total_cost).to.eql(0));"
+              "pm.test(\"nothing bought\", () => pm.expect(body.fuel.total_cost).to.eql(0));",
+              "pm.test(\"the response explains the $0\", () => {",
+              "  pm.expect(body.summary).to.include(\"No fuel stop is needed\");",
+              "  pm.expect(body.fuel.starting_fuel.worth).to.be.above(0);",
+              "});"
             ]
           }
         }
@@ -194,7 +198,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "description": "A full tank covers it, so nothing is bought.",
+        "description": "A full tank covers it, so nothing is bought. summary says why, and fuel.starting_fuel.worth is what the fuel burnt is worth.",
         "url": {
           "raw": "{{base_url}}/api/route/?start=Dallas, TX&finish=Austin, TX",
           "host": [
@@ -324,7 +328,63 @@
       }
     },
     {
-      "name": "7. Ambiguous city",
+      "name": "7. City without a state: the dominant one is used",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"no leg is longer than 500 miles\", () => {",
+              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
+              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
+              "});",
+              "pm.test(\"gallons x price adds up to the total\", () => {",
+              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
+              "});",
+              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "pm.test(\"Boston, MA and Denver, CO were used, with a note\", () => {",
+              "  pm.expect(body.start.label).to.eql(\"Boston, MA\");",
+              "  pm.expect(body.finish.label).to.eql(\"Denver, CO\");",
+              "  pm.expect(body.start.note).to.include(\"Boston, MA was used\");",
+              "  pm.expect(body.start.alternatives).to.not.be.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "start.note says which Boston was used, start.alternatives lists the others.",
+        "url": {
+          "raw": "{{base_url}}/api/route/?start=Boston&finish=Denver",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Boston"
+            },
+            {
+              "key": "finish",
+              "value": "Denver"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. City without a state: no dominant one",
       "event": [
         {
           "listen": "test",
@@ -367,7 +427,7 @@
       }
     },
     {
-      "name": "8. Outside the USA",
+      "name": "9. Outside the USA",
       "event": [
         {
           "listen": "test",
@@ -410,7 +470,7 @@
       }
     },
     {
-      "name": "9. No fuel for too long",
+      "name": "10. No fuel for too long",
       "event": [
         {
           "listen": "test",
@@ -453,7 +513,7 @@
       }
     },
     {
-      "name": "10. No road",
+      "name": "11. No road",
       "event": [
         {
           "listen": "test",

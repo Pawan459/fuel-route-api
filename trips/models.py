@@ -11,6 +11,7 @@ class Place(models.Model):
     lat = models.FloatField()
     lon = models.FloatField()
     official = models.BooleanField()  # a Census place, not only a named neighbourhood or hamlet
+    population = models.PositiveIntegerField(default=0)  # 0 when the Census has no figure
 
     class Meta:
         indexes = (models.Index(fields=["key", "state"]),)

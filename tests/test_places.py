@@ -41,7 +41,8 @@ def test_coordinates():
         ("London, England", "outside_usa"),
         ("51.5, -0.12", "outside_usa"),
         ("999, 999", "outside_usa"),
-        ("Springfield", "ambiguous_place"),
+        ("Springfield", "ambiguous_place"),  # 169,954 people against 113,330
+        ("Almost", "ambiguous_place"),  # 49,999 against 5,000 is just under ten times
         ("Midway, GA", "ambiguous_place"),
     ],
 )
@@ -50,6 +51,30 @@ def test_refuses(text, code):
         resolve(text, "finish")
     assert error.value.code == code
     assert error.value.extra["field"] == "finish"
+
+
+def test_uses_the_dominant_place_and_says_so():
+    boston = resolve("Boston", "start")
+    assert boston.label == "Boston, MA"
+    assert "Boston, MA was used" in boston.note
+    assert "666,442" in boston.note and "1,520" in boston.note
+    assert [place["name"] for place in boston.alternatives] == ["Boston, GA", "Boston, IN"]
+
+
+def test_exactly_ten_times_is_enough():
+    assert resolve("Tenfold", "start").label == "Tenfold, OH"
+
+
+def test_a_name_with_a_state_needs_no_note():
+    boston = resolve("Boston, GA", "start")
+    assert (boston.label, boston.note, boston.alternatives) == ("Boston, GA", "", ())
+
+
+def test_options_start_with_the_largest():
+    with pytest.raises(PlaceError) as error:
+        resolve("Springfield", "start")
+    options = error.value.extra["options"]
+    assert [option["name"] for option in options] == ["Springfield, MO", "Springfield, IL"]
 
 
 def test_an_option_of_an_ambiguous_place_can_be_used_as_input():

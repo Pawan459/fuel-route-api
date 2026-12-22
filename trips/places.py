@@ -2,6 +2,9 @@
 
 import re
 from dataclasses import dataclass
+from typing import Any
+
+from django.conf import settings
 
 from .errors import PlaceError
 from .geo import in_usa
@@ -20,6 +23,8 @@ class Location:
     label: str
     lat: float
     lon: float
+    note: str = ""  # says which place was used when the name fits several
+    alternatives: tuple[dict[str, Any], ...] = ()
 
 
 def find_places(name: str, state: str | None) -> list[Place]:
@@ -28,7 +33,7 @@ def find_places(name: str, state: str | None) -> list[Place]:
         found = Place.objects.filter(key=name_key(candidate))
         if state:
             found = found.filter(state=state)
-        places = list(found.order_by("-official", "state", "county"))
+        places = list(found.order_by("-official", "-population", "state", "county"))
         if places:
             return [p for p in places if p.official] or places
     return []
@@ -75,14 +80,28 @@ def _resolve(text: str) -> Location:
     places = find_places(name, state) or ([] if "," in text else find_places(text, None))
     if not places:
         raise PlaceError(f"No US place called '{text}' was found. {HELP}", "place_not_found")
-    if len(places) > 1:
+    place, others = places[0], places[1:]
+    if not others:
+        return Location(str(place), place.lat, place.lon)
+    if place.population < max(settings.DOMINANT_RATIO * others[0].population, 1):
         raise PlaceError(
-            f"'{text}' matches {len(places)} places. Add the state, or use coordinates.",
+            f"'{text}' matches {len(places)} places, and none is far larger than the rest. "
+            "Add the state, or use coordinates.",
             "ambiguous_place",
-            options=[
-                {"name": str(p), "county": p.county, "coordinates": f"{p.lat},{p.lon}"}
-                for p in places
-            ],
+            options=[option(p) for p in places],
         )
-    place = places[0]
-    return Location(str(place), place.lat, place.lon)
+    note = (
+        f"'{text}' matches {len(places)} places. {place} was used: it has {place.population:,} "
+        f"people, the next largest has {others[0].population:,}. Add the state to choose another."
+    )
+    return Location(str(place), place.lat, place.lon, note, tuple(option(p) for p in others))
+
+
+def option(place: Place) -> dict[str, Any]:
+    """One entry of a list of choices. `coordinates` can be used as the start or the finish."""
+    return {
+        "name": str(place),
+        "county": place.county,
+        "population": place.population,
+        "coordinates": f"{place.lat},{place.lon}",
+    }

@@ -24,11 +24,15 @@
   :focus-visible { outline: 3px solid #7fb2e5; outline-offset: 1px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   #total { margin: 18px 0 2px; font-size: 30px; font-weight: 700; }
-  #summary, #note { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+  #total.words { font-size: 22px; }
+  #result p + p { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+  #chosen > div { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid var(--accent);
+                  background: #f1f6fb; font-size: 14px; }
+  summary { margin-top: 6px; color: var(--accent); cursor: pointer; }
   #error { margin: 16px 0 0; padding: 10px 12px; border-left: 3px solid var(--stop);
            background: #fdf1f0; }
-  #options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  #options button { padding: 5px 9px; border: 1px solid #7a8696; border-radius: 6px;
+  .options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .options button { padding: 5px 9px; border: 1px solid #7a8696; border-radius: 6px;
                     background: #fff; color: var(--ink); }
   ol { list-style: none; margin: 14px 0 0; padding: 0; }
   li button { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; width: 100%;
@@ -69,11 +73,12 @@
     <button class="go">Plan trip</button>
   </form>
   <div aria-live="polite">
-    <div id="error" hidden><span></span><div id="options"></div></div>
+    <div id="error" hidden><span></span><div class="options"></div></div>
     <div id="result" hidden>
       <p id="total"></p>
       <p id="summary"></p>
       <p id="note"></p>
+      <div id="chosen"></div>
     </div>
   </div>
   <ol id="stops"></ol>
@@ -148,16 +153,39 @@ function draw(plan) {
 function summarise(plan) {
   const { fuel, fuel_stops: stops } = plan;
   const best = fuel.lowest_possible;
-  $("#total").textContent = money(fuel.total_cost);
-  $("#summary").textContent =
-    `${Math.round(plan.distance_miles).toLocaleString("en-US")} miles, ` +
-    `${stops.length} fuel ${stops.length === 1 ? "stop" : "stops"}, ` +
-    `${fuel.gallons_bought.toFixed(1)} gallons bought.`;
+  const miles = Math.round(plan.distance_miles).toLocaleString("en-US");
+  $("#total").textContent = stops.length ? money(fuel.total_cost) : "$0: no fuel stop needed";
+  $("#total").classList.toggle("words", !stops.length);
+  $("#summary").textContent = `${miles} miles. ${plan.summary}`;
   $("#note").textContent = !stops.length
-    ? "The fuel in the tank covers this trip, so nothing is bought."
+    ? "To pay for every gallon, set “Gallons at start” to 0."
     : best.stops > stops.length
       ? `The lowest possible price is ${money(best.total_cost)}, with ${best.stops} stops.`
       : "This is the lowest possible price on this route.";
+
+  $("#chosen").replaceChildren();
+  for (const field of ["start", "finish"]) {
+    if (!plan[field].note) continue;
+    const box = element("div", plan[field].note);
+    const more = document.createElement("details");
+    more.append(element("summary", "Choose another"), choices(plan[field].alternatives, field));
+    box.append(more);
+    $("#chosen").append(box);
+  }
+}
+
+// Buttons that put another place of the same name into the form.
+function choices(places, field) {
+  const list = element("div", "", "options");
+  for (const place of places) {
+    const button = element("button", place.name + (place.county && ` (${place.county})`));
+    button.onclick = () => {
+      form.elements[field].value = place.coordinates;
+      form.requestSubmit();
+    };
+    list.append(button);
+  }
+  return list;
 }
 
 function fail(error) {
@@ -165,16 +193,7 @@ function fail(error) {
   $("#error span").textContent = error.fields
     ? Object.entries(error.fields).map(([name, text]) => `${name}: ${text}`).join(" ")
     : error.message;
-  const field = error.field || "start";
-  for (const option of error.options || []) {
-    const county = option.county && ` (${option.county})`;
-    const button = element("button", option.name + county);
-    button.onclick = () => {
-      form.elements[field].value = option.coordinates;
-      form.requestSubmit();
-    };
-    $("#options").append(button);
-  }
+  $("#error .options").replaceWith(choices(error.options || [], error.field));
 }
 
 async function plan() {
@@ -183,7 +202,6 @@ async function plan() {
   button.disabled = true;
   button.textContent = "Planning…";
   $("#error").hidden = $("#result").hidden = true;
-  $("#options").replaceChildren();
   $("#stops").replaceChildren();
   drawing.clearLayers();
   try {

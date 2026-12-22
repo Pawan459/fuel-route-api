@@ -59,9 +59,41 @@ def test_one_routing_call_then_none(client, stations, osrm):
 
 
 def test_short_trip_buys_nothing(client, stations, osrm):
-    body = get(client, start="Neartown, KS", finish="Easttown, KS").json()
+    body = get(client, start="Westtown, CO", finish="Easttown, KS").json()
     assert body["fuel_stops"] == []
-    assert body["fuel"]["total_cost"] == 0
+    fuel = body["fuel"]
+    assert fuel["total_cost"] == 0
+    # The response explains the $0 and shows what the fuel burnt is worth.
+    assert body["summary"].startswith("No fuel stop is needed: the trip burns 48.3 gallons")
+    assert fuel["starting_fuel"]["price_assumed"] == 3.25  # the median of 3.00, 3.25 and 3.50
+    assert fuel["starting_fuel"]["gallons_used"] == fuel["gallons_burned"]
+    assert fuel["starting_fuel"]["worth"] == round(fuel["gallons_burned"] * 3.25, 2)
+    assert fuel["total_cost_with_starting_fuel"] == fuel["starting_fuel"]["worth"]
+
+
+def test_empty_tank_pays_for_every_gallon(client, stations, osrm):
+    FuelStation.objects.create(
+        opis_id=5, name="E", address="", city="", state="KS", price=3, lat=39, lon=-97
+    )
+    body = get(client, start="Neartown, KS", finish="Easttown, KS", start_gallons=0).json()
+    fuel = body["fuel"]
+    assert fuel["gallons_bought"] == fuel["gallons_burned"]
+    assert fuel["total_cost"] == fuel["total_cost_with_starting_fuel"] > 0
+    assert "in the tank" not in body["summary"]
+
+
+def test_starting_fuel_has_a_price_without_stations_on_the_route(client, stations, osrm):
+    body = get(client, start="Boston, MA", finish="New York, NY").json()
+    assert body["meta"]["stations_considered"] == 0
+    assert body["fuel"]["starting_fuel"]["price_is_median_of"] == "all US stations"
+
+
+def test_response_says_which_boston_was_used(client, stations, osrm):
+    body = get(client, start="Boston", finish="New York, NY").json()
+    assert body["start"]["label"] == "Boston, MA"
+    assert "was used" in body["start"]["note"]
+    assert body["start"]["alternatives"][0]["name"] == "Boston, GA"
+    assert body["finish"]["note"] == ""
 
 
 def test_two_points_on_the_same_spot(client, stations, osrm):

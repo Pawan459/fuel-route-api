@@ -36,6 +36,7 @@ class Command(BaseCommand):
                         lat=float(row["lat"]),
                         lon=float(row["lon"]),
                         official=row["official"] == "1",
+                        population=int(row["population"]),
                     )
                     for row in csv.DictReader(file)
                 ),

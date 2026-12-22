@@ -27,6 +27,11 @@ from trips.names import STATE_CODES, STATES, name_key  # noqa: E402
 CENSUS = "https://www2.census.gov/geo"
 PLACES_URL = f"{CENSUS}/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip"
 OUTLINE_URL = f"{CENSUS}/tiger/GENZ2025/shp/cb_2025_us_nation_5m.zip"
+# American Community Survey 2020-2024, table B01003: the population of every place and county.
+POPULATION_URL = (
+    f"{CENSUS.removesuffix('/geo')}/programs-surveys/acs/summary_file/2024/table-based-SF/data/"
+    "5YRData/acsdt5y2024-b01003.dat"
+)
 GNIS_URL = (
     "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/Topical/"
     "PopulatedPlaces_National_Text.zip"
@@ -38,14 +43,25 @@ LEGAL_ENDING = re.compile(
 )
 # The Census name is not the name people use.
 RENAMED = {"Boise City": "Boise", "Urban Honolulu": "Honolulu"}
-# Not a Census place, but far better known than the two hamlets of the same name in the state.
-WELL_KNOWN = {("Brooklyn", "Kings", "NY")}
+# The boroughs of New York are not Census places. Each is a county, so the county code gives the
+# population. Without them 'Manhattan' would mean Manhattan, Kansas.
+BOROUGHS = {
+    ("Brooklyn", "Kings", "NY"): "36047",
+    ("Manhattan", "New York", "NY"): "36061",
+    ("Queens", "Queens", "NY"): "36081",
+    ("Bronx", "Bronx", "NY"): "36005",
+    ("Staten Island", "Richmond", "NY"): "36085",
+}
+
+
+def fetch(url: str) -> bytes:
+    print("downloading", url)
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return response.read()
 
 
 def download(url: str) -> zipfile.ZipFile:
-    print("downloading", url)
-    with urllib.request.urlopen(url, timeout=120) as response:
-        return zipfile.ZipFile(io.BytesIO(response.read()))
+    return zipfile.ZipFile(io.BytesIO(fetch(url)))
 
 
 def rows(archive: zipfile.ZipFile):
@@ -73,6 +89,9 @@ def census_names(raw: str) -> list[str]:
 
 
 def build_places() -> None:
+    lines = fetch(POPULATION_URL).decode().splitlines()[1:]
+    population = {code: int(count) for code, count, _ in (line.split("|") for line in lines)}
+
     census = defaultdict(list)
     for row in rows(download(PLACES_URL)):
         if row["USPS"] in STATE_CODES:
@@ -82,7 +101,8 @@ def build_places() -> None:
                 # islands 30 miles out at sea, so water counts too.
                 area = float(row["ALAND_SQMI"]) + float(row["AWATER_SQMI"])
                 reach = 15 + 3 * sqrt(area / pi)
-                census[name_key(name), row["USPS"]].append((name, point, reach))
+                people = population.get(row["GEOIDFQ"], 0)
+                census[name_key(name), row["USPS"]].append((name, point, reach, people))
 
     gnis = defaultdict(list)
     for row in rows(download(GNIS_URL)):
@@ -100,10 +120,11 @@ def build_places() -> None:
         named = gnis.get((key, state), [])
         if (key, state) not in census:
             for name, county, point in named:
-                official = (name, county, state) in WELL_KNOWN
-                result.append((name, county, state, *point, int(official)))
+                borough = BOROUGHS.get((name, county, state))
+                people = population[f"0500000US{borough}"] if borough else 0
+                result.append((name, county, state, *point, int(bool(borough)), people))
             continue
-        for name, center, reach in census[key, state]:
+        for name, center, reach, people in census[key, state]:
             # GNIS points at the town centre, Census at the middle of the area, which can be a
             # mountain (Anchorage) or the sea (San Francisco). Take GNIS when it has the same town.
             county, point = "", center
@@ -111,15 +132,18 @@ def build_places() -> None:
                 _, near_county, near = min(named, key=lambda n: miles(n[2], center))
                 if miles(near, center) < reach:
                     county, point = near_county, near
-            place = (name, county, state, *point, 1)
-            if place not in result[-3:]:  # some towns have two Census entries
+            place = (name, county, state, *point, 1, people)
+            # Some towns have two Census entries at one spot: a former city and the merged one.
+            if result and result[-1][:5] == place[:5]:
+                result[-1] = max(result[-1], place)
+            else:
                 result.append(place)
 
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(["name", "county", "state", "lat", "lon", "official"])
-    for name, county, state, lat, lon, official in result:
-        writer.writerow([name, county, state, f"{lat:.4f}", f"{lon:.4f}", official])
+    writer.writerow(["name", "county", "state", "lat", "lon", "official", "population"])
+    for name, county, state, lat, lon, official, people in result:
+        writer.writerow([name, county, state, f"{lat:.4f}", f"{lon:.4f}", official, people])
     target = ROOT / "data" / "places.csv.gz"
     target.write_bytes(gzip.compress(text.getvalue().encode(), mtime=0))
     print(f"{target.name}: {len(result)} places, {target.stat().st_size / 1e6:.1f} MB")

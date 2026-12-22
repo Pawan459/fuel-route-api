@@ -50,25 +50,44 @@ def clean_caches(settings):
 
 @pytest.fixture
 def places(db):
-    """Towns on one line of latitude in Kansas and Colorado, plus some names that are tricky."""
+    """Towns on one line of latitude in Kansas and Colorado, plus some names that are tricky.
+
+    The last value is the population; 0 means that the town is not a Census place.
+    """
     rows = [
-        ("Westtown", "", "CO", 39.0, -104.0, True),
-        ("Easttown", "", "KS", 39.0, -95.0, True),
-        ("Neartown", "", "KS", 39.0, -97.0, True),
-        ("Springfield", "Sangamon", "IL", 39.8, -89.6, True),
-        ("Springfield", "Greene", "MO", 37.2, -93.3, True),
-        ("Dallas", "Dallas", "TX", 32.78, -96.8, True),
-        ("Dallas", "", "AL", 32.0, -87.0, False),
-        ("Saint Louis", "", "MO", 38.63, -90.2, True),
-        ("Midway", "Baker", "GA", 31.0, -84.0, False),
-        ("Midway", "Hall", "GA", 34.0, -84.0, False),
-        ("New York", "", "NY", 40.71, -74.0, True),
-        ("Fort Washington", "", "PA", 40.1, -75.2, True),
-        ("Honolulu", "", "HI", 21.3, -157.85, True),
+        ("Westtown", "", "CO", 39.0, -104.0, 900),
+        ("Easttown", "", "KS", 39.0, -95.0, 900),
+        ("Neartown", "", "KS", 39.0, -97.0, 900),
+        ("Springfield", "Sangamon", "IL", 39.8, -89.6, 113_330),
+        ("Springfield", "Greene", "MO", 37.2, -93.3, 169_954),
+        ("Dallas", "Dallas", "TX", 32.78, -96.8, 1_300_000),
+        ("Dallas", "", "AL", 32.0, -87.0, 0),
+        ("Saint Louis", "", "MO", 38.63, -90.2, 288_512),
+        ("Midway", "Baker", "GA", 31.0, -84.0, 0),
+        ("Midway", "Hall", "GA", 34.0, -84.0, 0),
+        ("New York", "", "NY", 40.71, -74.0, 8_500_000),
+        ("Fort Washington", "", "PA", 40.1, -75.2, 5_000),
+        ("Honolulu", "", "HI", 21.3, -157.85, 345_000),
+        ("Boston", "Suffolk", "MA", 42.36, -71.06, 666_442),
+        ("Boston", "Thomas", "GA", 30.79, -83.79, 1_520),
+        ("Boston", "Wayne", "IN", 39.74, -84.85, 246),
+        ("Tenfold", "", "OH", 40.0, -83.0, 50_000),
+        ("Tenfold", "", "KY", 37.0, -85.0, 5_000),
+        ("Almost", "", "OH", 40.0, -83.0, 49_999),
+        ("Almost", "", "KY", 37.0, -85.0, 5_000),
     ]
     Place.objects.bulk_create(
-        Place(key=name_key(n), name=n, county=c, state=s, lat=lat, lon=lon, official=o)
-        for n, c, s, lat, lon, o in rows
+        Place(
+            key=name_key(n),
+            name=n,
+            county=c,
+            state=s,
+            lat=lat,
+            lon=lon,
+            official=p > 0,
+            population=p,
+        )
+        for n, c, s, lat, lon, p in rows
     )
 
 

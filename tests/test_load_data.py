@@ -4,11 +4,11 @@ from django.core.management import call_command
 
 from trips.models import FuelStation, Place
 
-PLACES = """name,county,state,lat,lon,official
-Big Cabin,Craig,OK,36.5382,-95.2222,1
-Tulsa,Tulsa,OK,36.1557,-95.9929,1
-Midway,Far,OK,33.9000,-97.0000,0
-Midway,Near,OK,36.4000,-95.4000,0
+PLACES = """name,county,state,lat,lon,official,population
+Big Cabin,Craig,OK,36.5382,-95.2222,1,233
+Tulsa,Tulsa,OK,36.1557,-95.9929,1,412629
+Midway,Far,OK,33.9000,-97.0000,0,0
+Midway,Near,OK,36.4000,-95.4000,0,0
 """
 PRICES = """OPIS Truckstop ID,Truckstop Name,Address,City,State,Rack ID,Retail Price
 7,WOODSHED,"I-44, EXIT 283",Big Cabin,OK,307,3.10

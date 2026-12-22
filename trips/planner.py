@@ -1,7 +1,9 @@
 """Put the pieces together: places -> route -> stations along it -> fuel plan -> response."""
 
 import time
+from dataclasses import asdict
 from functools import lru_cache
+from statistics import median
 from typing import Any
 
 import numpy as np
@@ -72,17 +74,31 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
 
     stops = describe_stops(purchases, start_gallons)
     lowest = describe_stops(cheapest, start_gallons)
+    # The fuel in the tank at the start is not bought on the trip, so it is not in total_cost.
+    # Its worth is shown beside it, at the median price of the stations this trip can use.
+    gallons_burned = route.miles / settings.MILES_PER_GALLON
+    from_tank = round(min(start_gallons, gallons_burned), 3)
+    typical_price = round(median(s.price for s in candidates or all_stations()[0]), 3)
+    starting_fuel: dict[str, Any] = {
+        "gallons_used": from_tank,
+        "price_assumed": typical_price,
+        "price_is_median_of": "the stations on this route" if candidates else "all US stations",
+        "worth": round(from_tank * typical_price, 2),
+    }
     total_ms = (time.perf_counter() - began) * 1000
     return {
-        "start": vars(origin),
-        "finish": vars(destination),
+        "summary": summarise(stops, gallons_burned, start_gallons, starting_fuel),
+        "start": asdict(origin),
+        "finish": asdict(destination),
         "distance_miles": round(route.miles, 1),
         "driving_hours": round(route.hours, 1),
         "fuel": {
             "total_cost": total_cost(stops),
             "gallons_bought": round(sum(stop["gallons"] for stop in stops), 3),
-            "gallons_burned": round(route.miles / settings.MILES_PER_GALLON, 3),
+            "gallons_burned": round(gallons_burned, 3),
             "start_gallons": start_gallons,
+            "starting_fuel": starting_fuel,
+            "total_cost_with_starting_fuel": round(total_cost(stops) + starting_fuel["worth"], 2),
             "stop_cost_used": stop_cost,
             "lowest_possible": {"total_cost": total_cost(lowest), "stops": len(lowest)},
         },
@@ -134,6 +150,29 @@ def describe_stops(purchases: list[Purchase], start_gallons: float) -> list[dict
 
 def total_cost(stops: list[dict[str, Any]]) -> float:
     return round(sum(stop["cost"] for stop in stops), 2)
+
+
+def summarise(
+    stops: list[dict[str, Any]], burned: float, start_gallons: float, starting_fuel: dict[str, Any]
+) -> str:
+    """The plan in plain words. A total of $0 needs an explanation."""
+    worth = (
+        f"${starting_fuel['worth']:.2f} at ${starting_fuel['price_assumed']:.3f} a gallon, "
+        f"the median price of {starting_fuel['price_is_median_of']}"
+    )
+    if not stops:
+        return (
+            f"No fuel stop is needed: the trip burns {burned:.1f} gallons and the tank starts with "
+            f"{start_gallons:g}. The fuel burnt is worth {worth}."
+        )
+    count = "1 stop" if len(stops) == 1 else f"{len(stops)} stops"
+    text = f"{count}, ${total_cost(stops):.2f} spent on fuel."
+    if start_gallons:
+        text += (
+            f" The {start_gallons:g} gallons in the tank at the start are not in that price; "
+            f"they are worth {worth}."
+        )
+    return text
 
 
 def geojson(
