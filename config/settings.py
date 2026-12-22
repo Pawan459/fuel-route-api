@@ -3,6 +3,11 @@
 import os
 from pathlib import Path
 
+# NumPy's matrix library starts one thread per core of the machine, even in a container that may use
+# only a few of them. The threads then wait for each other: 110 ms instead of 7 for one route.
+# This has to be set before NumPy is imported.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
