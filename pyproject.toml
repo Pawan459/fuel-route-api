@@ -1,0 +1,42 @@
+[project]
+name = "fuel-route-api"
+description = "Cheapest fuel stops along a US driving route"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=6.1.4,<6.2",
+    "djangorestframework>=3.18.3",
+    "gunicorn>=27.0.1",
+    "httpx>=0.29.0",
+    "numpy>=2.5.5",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs>=6.1.3",
+    "djangorestframework-stubs>=3.18.2",
+    "mypy>=2.5.0",
+    "pyshp>=3.2.0",
+    "pytest>=9.2.0",
+    "pytest-django>=4.14.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["trips/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]
+
+[tool.mypy]
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+files = ["trips", "config"]
+exclude = ["migrations"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings"

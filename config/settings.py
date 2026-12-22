@@ -1,0 +1,75 @@
+"""Django settings. Everything that changes between machines comes from the environment."""
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+
+DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-only" if DEBUG else "")
+ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+
+INSTALLED_APPS = ["rest_framework", "trips"]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+# Django's default ("same-origin") hides the Referer header, and the OpenStreetMap
+# tile servers refuse requests without one.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": os.environ.get("DATABASE_PATH", BASE_DIR / "db.sqlite3"),
+    }
+}
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Routes are cached on disk, so they survive a restart and are shared by all workers.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": BASE_DIR / ".cache",
+        "TIMEOUT": 7 * 24 * 60 * 60,
+        "OPTIONS": {"MAX_ENTRIES": 1000},
+    }
+}
+
+REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_PERMISSION_CLASSES": [],
+    "UNAUTHENTICATED_USER": None,
+    "EXCEPTION_HANDLER": "trips.errors.exception_handler",
+}
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "UTC"
+USE_TZ = True
+
+# --- Trip planning ---------------------------------------------------------
+
+VEHICLE_RANGE_MILES = 500
+MILES_PER_GALLON = 10
+TANK_GALLONS = VEHICLE_RANGE_MILES / MILES_PER_GALLON
+
+# How far a station's city may be from the route. See README, "Which stations are on the route".
+CORRIDOR_MILES = 5
+
+# A stop must save at least this much to be worth making. 0 gives the pure price optimum.
+DEFAULT_STOP_COST = 5
+
+# Any server that speaks the OSRM HTTP API works here.
+OSRM_URL = os.environ.get("OSRM_URL", "https://router.project-osrm.org")
+OSRM_TIMEOUT_SECONDS = 10
+OSRM_USER_AGENT = "fuel-route-api/0.1"
