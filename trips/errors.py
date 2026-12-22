@@ -34,6 +34,12 @@ class RoutingUnavailableError(TripError):
     status_code = 502
 
 
+class NoStationsError(TripError):
+    """The data has not been loaded yet."""
+
+    status_code = 503
+
+
 def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
     response = drf_exception_handler(exc, context)
     if response is None:

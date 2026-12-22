@@ -64,6 +64,12 @@ def test_short_trip_buys_nothing(client, stations, osrm):
     assert body["fuel"]["total_cost"] == 0
 
 
+def test_two_points_on_the_same_spot(client, stations, osrm):
+    body = get(client, start="39,-100", finish="39,-100.00001").json()
+    assert body["distance_miles"] == 0
+    assert body["fuel_stops"] == []
+
+
 def test_fuel_gap_is_explained(client, stations, osrm):
     response = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=1)
     error = response.json()["error"]
@@ -83,6 +89,11 @@ def test_fuel_gap_is_explained(client, stations, osrm):
             "invalid_input",
             None,
         ),
+        (
+            {"start": "Westtown, CO", "finish": "Easttown, KS", "stop_cost": "nan"},
+            "invalid_input",
+            None,
+        ),
         ({"start": "Westtown, CO", "finish": "westtown, colorado"}, "same_place", None),
         ({"start": "Westtown, CO", "finish": "Springfield"}, "ambiguous_place", "finish"),
         ({"start": "Paris, France", "finish": "Easttown, KS"}, "outside_usa", "start"),
@@ -99,7 +110,12 @@ def test_bad_input_never_reaches_the_routing_server(client, stations, osrm, para
 def test_no_stations_loaded(client, osrm):
     response = get(client, start="Westtown, CO", finish="Easttown, KS")
     assert response.status_code == 503
-    assert FuelStation.objects.count() == 0
+    # Loading the data is enough; no restart is needed.
+    FuelStation.objects.create(
+        opis_id=1, name="A", address="", city="", state="KS", price=3, lat=39, lon=-100
+    )
+    response = get(client, start="Westtown, CO", finish="Easttown, KS")
+    assert response.status_code == 200
 
 
 def raise_timeout(request):

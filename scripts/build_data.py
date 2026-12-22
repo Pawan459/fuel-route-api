@@ -78,8 +78,10 @@ def build_places() -> None:
         if row["USPS"] in STATE_CODES:
             for name in census_names(row["NAME"]):
                 point = float(row["INTPTLAT"]), float(row["INTPTLONG"])
-                # Twice the radius of a circle with the area of the town.
-                reach = max(15, 2 * sqrt(float(row["ALAND_SQMI"]) / pi))
+                # How far the middle of the area may be from the town centre. San Francisco has
+                # islands 30 miles out at sea, so water counts too.
+                area = float(row["ALAND_SQMI"]) + float(row["AWATER_SQMI"])
+                reach = 15 + 3 * sqrt(area / pi)
                 census[name_key(name), row["USPS"]].append((name, point, reach))
 
     gnis = defaultdict(list)
@@ -103,7 +105,7 @@ def build_places() -> None:
             continue
         for name, center, reach in census[key, state]:
             # GNIS points at the town centre, Census at the middle of the area, which can be a
-            # mountain (Anchorage). Take GNIS when it has the same town.
+            # mountain (Anchorage) or the sea (San Francisco). Take GNIS when it has the same town.
             county, point = "", center
             if named:
                 _, near_county, near = min(named, key=lambda n: miles(n[2], center))

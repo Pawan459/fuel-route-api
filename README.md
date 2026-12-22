@@ -46,7 +46,7 @@ The answer, shortened:
 
 ```json
 {
-  "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
+  "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA&start_gallons=50.0&stop_cost=5",
   "distance_miles": 2793.9,
   "fuel": {
     "total_cost": 703.68,
@@ -62,7 +62,7 @@ The answer, shortened:
     }
   ],
   "map": {"type": "FeatureCollection", "features": ["the route, both ends and every stop"]},
-  "meta": {"routing_calls": 1, "routing_ms": 918.9, "compute_ms": 16.9}
+  "meta": {"routing_calls": 1, "routing_ms": 930.5, "compute_ms": 45.8}
 }
 ```
 
@@ -104,17 +104,20 @@ real driving.
 2. *Every tagging that follows the rule can be driven:* fuel in the tank at mile *p* is for miles
    after *p* and was bought at or before *p*, so by the rule it is for miles up to *p* + 500. That
    never exceeds the tank.
-3. So a plan is the same thing as a tagging. With a fixed cost per stop, a station's miles can
-   always be one unbroken segment: if stations A and then B take turns, swapping miles between
-   them costs nothing or saves money. And the border between two segments can slide towards the
-   cheaper station until it reaches the point where a station appears or where a tank runs out.
-4. That leaves few possible borders, and the cheapest chain of segments is a shortest path over
-   them. `plan_fuel` in `trips/fuel.py` is that shortest path, in about 40 lines.
+3. So a plan is the same thing as a tagging, and its cost is the price of each mile plus
+   `stop_cost` for each station used.
+4. *Each station needs only one unbroken segment.* If two stations take turns, give the miles in
+   between to the cheaper one. The rule still holds and the cost does not rise.
+5. *Few borders between segments matter.* Slide a border so that the cheaper of the two stations
+   gets more miles. The cost never rises, and the slide ends at a station, at the end of a tank,
+   or when a segment is empty, which saves a stop.
+6. The cheapest chain of segments over those borders is a shortest path. That is `plan_fuel` in
+   `trips/fuel.py`.
 
 **Why `stop_cost`.** The lowest price from New York to Los Angeles is $700.57, with 14 stops,
-some of them for less than two gallons. Seven stops cost $703.68. No driver leaves the highway
-seven more times for $3.11. So by default a stop has to save $5, and the response always shows the
-lowest possible price next to it. `stop_cost=0` returns that plan.
+three of them for less than two gallons. Seven stops cost $703.68. Few drivers would stop
+seven more times to save $3.11. So by default a stop has to save $5, and the response always shows
+the lowest possible price next to it. `stop_cost=0` returns that plan.
 
 ## Speed
 
@@ -123,10 +126,12 @@ of 637 to 3,324 miles, with `scripts/benchmark.py`:
 
 | | requests | p50 | p95 |
 |---|---|---|---|
-| New route, total | 10 | 410 ms | 1,225 ms |
-| of which the routing call | 10 | 397 ms | 1,174 ms |
-| of which our own work | 10 | 13 ms | 51 ms |
-| Route seen before | 300 | 6 ms | 19 ms |
+| New route, total | 10 | 402 ms | 849 ms |
+| of which the routing call | 10 | 379 ms | 744 ms |
+| of which our own work | 10 | 24 ms | 109 ms |
+| Route seen before | 300 | 9 ms | 29 ms |
+
+Our own slowest requests are the first one in each worker, which loads the stations into memory.
 
 ## Assumptions
 
@@ -134,7 +139,7 @@ of 637 to 3,324 miles, with `scripts/benchmark.py`:
   therefore costs $0. `start_gallons=0` counts every gallon.
 - It may arrive empty, at a station or at the finish. To keep a reserve, lower
   `VEHICLE_RANGE_MILES` in the settings.
-- 597 stations are in the file several times with different prices and no date. The median is
+- 487 US stations are in the file several times with different prices and no date. The median is
   used: it is a price from the file, and one odd row cannot move it.
 - The 620 Canadian rows are skipped. A route may still cross Canada (Detroit to Buffalo does).
 
@@ -142,7 +147,8 @@ of 637 to 3,324 miles, with `scripts/benchmark.py`:
 
 - Station positions are city centres. 6,597 of 6,626 US stations (99.6%) are located. In 56 cases
   the state has several places with that name, and the one nearest to the other stations of the
-  same rack is taken. The other 29 are left out; `load_data` lists them.
+  same rack is taken. The other 29 are left out; `load_data` lists them. Compared with GeoNames
+  postal code positions, 99% of the stations are within 7 miles and 8 are more than 20 miles off.
 - The price file has no station in California north of Coachella, so a trip like Seattle to San Diego
   returns `fuel_gap`. That is the data, not the planner.
 - Street addresses and ZIP codes are not understood. Coordinates always work.

@@ -86,7 +86,7 @@ class Command(BaseCommand):
                 address=same[0]["Address"].strip(),
                 city=same[0]["City"].strip(),
                 state=same[0]["State"].strip(),
-                # The file lists 600 stations several times with different prices and no date.
+                # The file lists 487 stations several times with different prices and no date.
                 # The median is a price from the file that one odd row cannot move.
                 price=median_low(float(row["Retail Price"]) for row in same),
                 lat=located[opis_id][0],

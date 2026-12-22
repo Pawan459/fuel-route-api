@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from django.conf import settings
 
-from .errors import NoPlanError, PlaceError, TripError
+from .errors import NoPlanError, NoStationsError, PlaceError
 from .fuel import FuelGapError, Purchase, Station, plan_fuel
 from .geo import nearest, within
 from .models import FuelStation
@@ -19,16 +19,14 @@ from .routing import Route, get_route
 def all_stations() -> tuple[list[FuelStation], np.ndarray]:
     """The whole table, kept in memory. Restart the server after `manage.py load_data`."""
     stations = list(FuelStation.objects.all())
-    return stations, np.array([(s.lat, s.lon) for s in stations]).reshape(-1, 2)
+    if not stations:  # an exception is not cached, so the next request looks again
+        raise NoStationsError("No fuel stations are loaded. Run: manage.py load_data", "no_data")
+    return stations, np.array([(s.lat, s.lon) for s in stations])
 
 
 def stations_on_route(route: Route) -> list[Station]:
     """Stations inside the corridor. `info` is the database row and its distance to the route."""
     stations, positions = all_stations()
-    if not stations:
-        error = TripError("No fuel stations are loaded. Run: manage.py load_data", "no_data")
-        error.status_code = 503
-        raise error
     corridor = settings.CORRIDOR_MILES
     rows, samples, offsets = within(positions, route.samples, route.sample_miles, corridor)
     miles = route.sample_miles[samples]
@@ -73,6 +71,7 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
         ) from gap
 
     stops = describe_stops(purchases, start_gallons)
+    lowest = describe_stops(cheapest, start_gallons)
     total_ms = (time.perf_counter() - began) * 1000
     return {
         "start": vars(origin),
@@ -80,15 +79,12 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
         "distance_miles": round(route.miles, 1),
         "driving_hours": round(route.hours, 1),
         "fuel": {
-            "total_cost": round(sum(stop["cost"] for stop in stops), 2),
+            "total_cost": total_cost(stops),
             "gallons_bought": round(sum(stop["gallons"] for stop in stops), 3),
             "gallons_burned": round(route.miles / settings.MILES_PER_GALLON, 3),
             "start_gallons": start_gallons,
             "stop_cost_used": stop_cost,
-            "lowest_possible": {
-                "total_cost": round(sum(p.gallons * p.station.price for p in cheapest), 2),
-                "stops": len(cheapest),
-            },
+            "lowest_possible": {"total_cost": total_cost(lowest), "stops": len(lowest)},
         },
         "fuel_stops": stops,
         "last_leg_miles": round(route.miles - (stops[-1]["mile"] if stops else 0), 1),
@@ -134,6 +130,10 @@ def describe_stops(purchases: list[Purchase], start_gallons: float) -> list[dict
         range_left += purchase.gallons * mpg
         previous_mile = mile
     return stops
+
+
+def total_cost(stops: list[dict[str, Any]]) -> float:
+    return round(sum(stop["cost"] for stop in stops), 2)
 
 
 def geojson(

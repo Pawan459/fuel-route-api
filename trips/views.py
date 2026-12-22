@@ -1,3 +1,4 @@
+from math import isfinite
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -12,14 +13,26 @@ from rest_framework.views import APIView
 from .planner import plan_trip
 
 
+def finite(value: float) -> None:
+    """'nan' is a valid float and passes every minimum and maximum."""
+    if not isfinite(value):
+        raise serializers.ValidationError("A valid number is required.")
+
+
 class TripQuery(serializers.Serializer):
     start = serializers.CharField(max_length=100)
     finish = serializers.CharField(max_length=100)
     start_gallons = serializers.FloatField(
-        min_value=0, max_value=settings.TANK_GALLONS, default=settings.TANK_GALLONS
+        min_value=0,
+        max_value=settings.TANK_GALLONS,
+        default=settings.TANK_GALLONS,
+        validators=[finite],
     )
     stop_cost = serializers.FloatField(
-        min_value=0, max_value=1000, default=settings.DEFAULT_STOP_COST
+        min_value=0,
+        max_value=1000,
+        default=settings.DEFAULT_STOP_COST,
+        validators=[finite],
     )
 
 
