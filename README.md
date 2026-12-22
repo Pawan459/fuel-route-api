@@ -19,8 +19,8 @@ uv run manage.py load_data      # about 8 seconds
 uv run manage.py runserver
 ```
 
-- Map: <http://127.0.0.1:8000/?start=New York, NY&finish=Los Angeles, CA>
-- API: <http://127.0.0.1:8000/api/route/?start=New York, NY&finish=Los Angeles, CA>
+- Map: <http://127.0.0.1:8000/?start=New+York,+NY&finish=Los+Angeles,+CA>
+- API: <http://127.0.0.1:8000/api/route/?start=New+York,+NY&finish=Los+Angeles,+CA>
 - Postman: import `postman_collection.json`. It has ten requests, each with its own checks.
 
 Or with Docker:
