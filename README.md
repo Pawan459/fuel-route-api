@@ -21,7 +21,7 @@ uv run manage.py runserver
 
 - Map: <http://127.0.0.1:8000/?start=New+York,+NY&finish=Los+Angeles,+CA>
 - API: <http://127.0.0.1:8000/api/route/?start=New+York,+NY&finish=Los+Angeles,+CA>
-- Postman: import `postman_collection.json`. It has ten requests, each with its own checks.
+- Postman: import `postman_collection.json`. It has eleven requests, each with its own checks.
 
 Or with Docker:
 
@@ -38,8 +38,8 @@ Checks: `uv run pytest`, `uv run ruff check`, `uv run mypy`.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `start`, `finish` | required | `Dallas, TX`, `Dallas, Texas`, or `32.78,-96.80` |
-| `start_gallons` | 50 | Fuel in the tank at the start, 0 to 50. It is not counted as money spent |
+| `start`, `finish` | required | `Dallas, TX`, `Dallas, Texas`, `Dallas`, or `32.78,-96.80` |
+| `start_gallons` | 50 | Fuel in the tank at the start, 0 to 50. It is not counted as money spent, but its worth is shown |
 | `stop_cost` | 5 | A stop must save at least this many dollars. 0 gives the lowest possible price |
 
 The answer, shortened:
@@ -47,11 +47,14 @@ The answer, shortened:
 ```json
 {
   "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA&start_gallons=50.0&stop_cost=5",
+  "summary": "7 stops, $703.68 spent on fuel. The 50 gallons in the tank at the start are not in that price; they are worth $173.45 at $3.469 a gallon, the median price of the stations on this route.",
   "distance_miles": 2793.9,
   "fuel": {
     "total_cost": 703.68,
     "gallons_bought": 229.389,
     "gallons_burned": 279.39,
+    "starting_fuel": {"gallons_used": 50.0, "price_assumed": 3.469, "worth": 173.45},
+    "total_cost_with_starting_fuel": 877.13,
     "lowest_possible": {"total_cost": 700.57, "stops": 14}
   },
   "fuel_stops": [
@@ -90,6 +93,14 @@ planner.py   runs the four steps and builds the response
 repository, and the 6,597 stations are located once, when the data is loaded. The only thing
 left to ask the network is the route itself.
 
+**Names that fit several places.** "Boston" is a town in six states. The largest is used if it has
+at least ten times the people of the next one, and the response says so: `start.note` names the
+choice and `start.alternatives` lists the others. Boston (666,442 people against 1,520) and Denver
+pass. Springfield (169,954 against 154,749) and Portland (641,165 in Oregon, 68,854 in Maine: 9.3
+times) do not, so they are refused with the list. Ten is a judgement: a wrong guess plans the wrong
+trip, and a refusal costs one more word. Of the 339 names that belong to a city of 100,000 people or
+more, 265 work without a state. The ratio is `DOMINANT_RATIO` in the settings.
+
 **Which stations are on the route.** The price file has no coordinates, so a station is placed at
 the centre of its city. Many of them are really at a highway exit outside it. On the New York to
 Los Angeles route, 193 stations have I-80 in their address; their city centres are a median of
@@ -114,29 +125,41 @@ real driving.
 6. The cheapest chain of segments over those borders is a shortest path. That is `plan_fuel` in
    `trips/fuel.py`.
 
-**Why `stop_cost`.** The lowest price from New York to Los Angeles is $700.57, with 14 stops,
-three of them for less than two gallons. Seven stops cost $703.68. Few drivers would stop
-seven more times to save $3.11. So by default a stop has to save $5, and the response always shows
-the lowest possible price next to it. `stop_cost=0` returns that plan.
+**Why `stop_cost` is 5.** The aim is mostly the lowest cost, so price leads,
+but the strict minimum sends the driver off the highway for as little as half a gallon: over ten trips
+it makes 79 stops where this default makes 37, and it saves $29 in total. Both plans can be checked,
+because every response shows the strict minimum in `lowest_possible`, and `stop_cost=0` returns it.
+
+| Trip, full tank at the start | Default | Strict minimum |
+|---|---|---|
+| New York to Los Angeles | $703.68, 7 stops | $700.57, 14 stops |
+| Seattle to Miami | $851.23, 7 stops | $843.28, 18 stops |
+| Boston to Denver | $444.62, 5 stops | $444.19, 8 stops |
+| Dallas to Denver | $83.61, 1 stop | $80.86, 2 stops |
 
 ## Speed
 
-Measured over HTTP on an Apple Silicon laptop with gunicorn (2 workers, 4 threads), on five trips
-of 637 to 3,324 miles, with `scripts/benchmark.py`:
+Measured over HTTP with `scripts/benchmark.py`, on five trips of 637 to 3,324 miles. The server was
+gunicorn (2 workers, 4 threads) in a container limited to 3 CPUs, on a laptop busy with other work:
 
 | | requests | p50 | p95 |
 |---|---|---|---|
-| New route, total | 10 | 402 ms | 849 ms |
-| of which the routing call | 10 | 379 ms | 744 ms |
-| of which our own work | 10 | 24 ms | 109 ms |
-| Route seen before | 300 | 9 ms | 29 ms |
+| New route, total | 10 | 384 ms | 1,196 ms |
+| of which the routing call | 10 | 340 ms | 1,048 ms |
+| of which our own work | 10 | 46 ms | 441 ms |
+| Route seen before | 300 | 19 ms | 72 ms |
 
 Our own slowest requests are the first one in each worker, which loads the stations into memory.
 
 ## Assumptions
 
-- The car starts with a full tank, and that fuel is already paid for. A trip under 500 miles
-  therefore costs $0. `start_gallons=0` counts every gallon.
+- **The car starts with a full tank, and that fuel is not money spent on the trip.** The range is
+  500 miles and the question is where to fuel up along the route, so the range is what the car
+  has when it leaves. A trip under 500 miles then needs no stop and costs $0. The response says this in
+  `summary` and shows what the fuel burnt is worth: Dallas to Austin burns 19.5 gallons, worth $57.91
+  at the median price on the route. To count it the other way, send `start_gallons=0`: every
+  gallon is bought, and the same trip costs $55.92. The default is `default=settings.TANK_GALLONS` in
+  `trips/views.py`.
 - It may arrive empty, at a station or at the finish. To keep a reserve, lower
   `VEHICLE_RANGE_MILES` in the settings.
 - 487 US stations are in the file several times with different prices and no date. The median is
@@ -160,7 +183,8 @@ Our own slowest requests are the first one in each worker, which loads the stati
 
 | What | Source | Licence |
 |---|---|---|
-| Place names | [Census Gazetteer 2026](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html), [USGS GNIS](https://www.usgs.gov/tools/geographic-names-information-system-gnis) | US government work, public domain |
+| Place names and positions | [Census Gazetteer 2026](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html), [USGS GNIS](https://www.usgs.gov/tools/geographic-names-information-system-gnis) | US government work, public domain |
+| Population | [Census ACS 2020-2024](https://www.census.gov/programs-surveys/acs/data/summary-file.html), table B01003 | US government work, public domain |
 | US outline | [Census cartographic boundary file 2025](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) | US government work, public domain |
 | Routes | [OSRM public server](https://routing.openstreetmap.de/about.html), run by FOSSGIS | Map data © OpenStreetMap contributors, ODbL |
 | Map tiles | [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) | © OpenStreetMap contributors |
