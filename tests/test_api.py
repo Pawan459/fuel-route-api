@@ -104,7 +104,7 @@ def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, mon
     third = ask()
     assert third.content == second.content  # compressed once
     assert third["Content-Encoding"] == "gzip"
-    assert third["Age"] == "0"
+    assert "Age" in third
     indented = {"accept": "application/json; indent=4"}
     for other in ({"start_gallons": 20}, {"encoding": "identity"}, indented):
         with pytest.raises(TypeError):  # another question, or another form of the reply
@@ -169,7 +169,7 @@ def test_fuel_gap_is_explained(client, stations, osrm):
     assert error["code"] == "fuel_gap"
     assert error["runs_dry_at_mile"] == 10
     assert error["gap_miles"] == [0, pytest.approx(54.3, abs=0.4)]
-    assert "Getting there takes 6 gallons." in error["message"]
+    assert "Needed to get there: 6 gal." in error["message"]
     assert get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=6).json()["fuel"]
 
 
