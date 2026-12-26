@@ -28,13 +28,18 @@ def unit_vectors(points: np.ndarray) -> np.ndarray:
     return np.column_stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)))
 
 
+def length(vectors: np.ndarray) -> np.ndarray:
+    """The length of every row. np.linalg.norm gives the same, but takes longer on short rows."""
+    return np.sqrt(np.einsum("ij,ij->i", vectors, vectors))
+
+
 def chord_to_miles(chord: np.ndarray) -> np.ndarray:
     return 2 * EARTH_RADIUS_MILES * np.arcsin(np.clip(chord / 2, 0, 1))
 
 
 def miles_along(points: np.ndarray) -> np.ndarray:
     """Distance from the first point to every point, along the line."""
-    chords = np.linalg.norm(np.diff(unit_vectors(points), axis=0), axis=1)
+    chords = length(np.diff(unit_vectors(points), axis=0))
     return np.concatenate(([0.0], np.cumsum(chord_to_miles(chords))))
 
 
@@ -50,9 +55,10 @@ def nearest(vectors: np.ndarray, line: np.ndarray) -> tuple[np.ndarray, np.ndarr
     """For every point, the index of the nearest line vertex and the distance in miles.
 
     Both arrays are unit vectors. Their dot product is largest when the points are closest.
+    In 8 parts, here and in `within`, because the table of all products would take 25 MB.
     """
-    index = np.argmax(vectors @ line.T, axis=1)
-    return index, chord_to_miles(np.linalg.norm(vectors - line[index], axis=1))
+    index = np.concatenate([np.argmax(v @ line.T, axis=1) for v in np.array_split(vectors, 8)])
+    return index, chord_to_miles(length(vectors - line[index]))
 
 
 def within(vectors: np.ndarray, line: np.ndarray, step_miles: float, corridor: float):
@@ -62,7 +68,8 @@ def within(vectors: np.ndarray, line: np.ndarray, step_miles: float, corridor: f
     with the whole line.
     """
     reach = np.cos((corridor + 20 * step_miles) / EARTH_RADIUS_MILES)
-    rows = np.flatnonzero((vectors @ line[::20].T).max(axis=1) >= reach)
+    closest = [(v @ line[::20].T).max(axis=1) for v in np.array_split(vectors, 8)]
+    rows = np.flatnonzero(np.concatenate(closest) >= reach)
     vertex, distance = nearest(vectors[rows], line)
     keep = distance <= corridor
     return rows[keep], vertex[keep], distance[keep]
@@ -78,9 +85,9 @@ def simplify(points: np.ndarray, tolerance_miles: float) -> np.ndarray:
     line = unit_vectors(points)
     for _ in range(12):
         a, b, c = line[:-2:2], line[1:-1:2], line[2::2]
-        detour = np.linalg.norm(b - a, axis=1) + np.linalg.norm(c - b, axis=1)
+        detour = length(b - a) + length(c - b)
         keep = np.ones(len(line), dtype=bool)
-        keep[1:-1:2] = detour**2 - np.linalg.norm(c - a, axis=1) ** 2 > limit
+        keep[1:-1:2] = detour**2 - length(c - a) ** 2 > limit
         points, line = points[keep], line[keep]
     return points
 

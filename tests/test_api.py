@@ -58,6 +58,16 @@ def test_one_routing_call_then_none(client, stations, osrm):
     assert [first["meta"]["routing_calls"], second["meta"]["routing_calls"]] == [1, 0]
 
 
+def test_a_new_corridor_matches_the_stations_again(client, stations, osrm, settings):
+    def considered():
+        body = get(client, start="Westtown, CO", finish="Easttown, KS").json()
+        return body["meta"]["stations_considered"]
+
+    assert considered() == 3
+    settings.CORRIDOR_MILES = 1  # station 2 is 1.4 miles off the road
+    assert considered() == 2
+
+
 def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, monkeypatch):
     def ask(encoding="gzip", **params):
         params = {"start": "Westtown, CO", "finish": "Easttown, KS", **params}

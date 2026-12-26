@@ -53,12 +53,13 @@ Errors have one shape, `{"error": {"code": "...", "message": "..."}}`:
 
 - 400: `invalid_input`, `place_not_found`, `ambiguous_place` (with the options), `outside_usa`, `same_place`
 - 422: `fuel_gap` (no station for longer than the tank lasts), `no_route`
-- 502: `routing_timeout`, `routing_unavailable`. 503: `no_data`, before `load_data` has run
+- 502: `routing_timeout`, `routing_unavailable`. 503: `no_data`, when no stations are loaded
 
 ## How it works
 
-`trips/planner.py` runs four steps: `places.py` (names to coordinates), `routing.py` (the one OSRM call, cached on
-disk), `geo.py` (stations near the route, and the mile of each), `fuel.py` (where to buy, and how much).
+`trips/planner.py` runs three steps: `places.py` (names to coordinates), `routing.py` (the one OSRM call) and `fuel.py`
+(where to buy, and how much). A new route is matched with its stations once (`stations.py`, with the geometry in
+`geo.py`) and saved on disk together with them.
 
 **Which stations are on the route.** The price file has no coordinates, so a station is placed at the centre of its
 city. On New York to Los Angeles, 193 stations have I-80 in their address: their city centres are a median of 1.9
@@ -99,13 +100,13 @@ of 12 requests on a laptop:
 
 | | Dallas to Denver | New York to Los Angeles |
 |---|---|---|
-| New route | 10 ms | 36 ms |
-| Known route, new question (another tank, another `stop_cost`) | 3 ms | 13 ms |
-| Repeated question, from memory (it has an `Age` header) | 0.3 ms | 0.4 ms |
+| New route | 8 ms | 30 ms |
+| Known route, new question (another tank, another `stop_cost`) | 2 ms | 8 ms |
+| Repeated question, from memory (it has an `Age` header) | 0.3 ms | 0.3 ms |
 
 `scripts/benchmark.py` times a running server over HTTP.
 
-After `load_data`, restart the server. A browser may show a repeated trip from its own cache for up to an hour.
+Stop the server before `load_data`: a running one keeps the old stations and saves them with every new route. A browser may show a repeated trip from its own cache for up to an hour.
 
 ## Assumptions
 

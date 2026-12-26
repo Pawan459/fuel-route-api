@@ -3,10 +3,12 @@
 import csv
 import gzip
 from collections import defaultdict
+from itertools import batched
 from math import cos, hypot, radians
 from statistics import median, median_low
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -22,26 +24,26 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         self.load_places()
         self.load_stations()
+        cache.clear()  # a saved route remembers the stations it passes
 
     def load_places(self):
         Place.objects.all().delete()
         with gzip.open(settings.DATA_DIR / "places.csv.gz", "rt", encoding="utf-8") as file:
-            Place.objects.bulk_create(
-                (
-                    Place(
-                        key=name_key(row["name"]),
-                        name=row["name"],
-                        county=row["county"],
-                        state=row["state"],
-                        lat=float(row["lat"]),
-                        lon=float(row["lon"]),
-                        official=row["official"] == "1",
-                        population=int(row["population"]),
-                    )
-                    for row in csv.DictReader(file)
-                ),
-                batch_size=5000,
+            places = (
+                Place(
+                    key=name_key(row["name"]),
+                    name=row["name"],
+                    county=row["county"],
+                    state=row["state"],
+                    lat=float(row["lat"]),
+                    lon=float(row["lon"]),
+                    official=row["official"] == "1",
+                    population=int(row["population"]),
+                )
+                for row in csv.DictReader(file)
             )
+            for batch in batched(places, 5000):  # bulk_create would first make a list of them all
+                Place.objects.bulk_create(batch)
         self.stdout.write(f"Places: {Place.objects.count()}")
 
     def load_stations(self):

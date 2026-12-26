@@ -3,7 +3,8 @@ import pytest
 from django.core.cache import caches
 
 from trips import places as place_search
-from trips import planner, routing
+from trips import routing
+from trips import stations as station_table
 from trips.models import FuelStation, Place
 from trips.names import name_key
 
@@ -49,7 +50,7 @@ def clean_caches(settings):
     }
     for cache in caches.all():
         cache.clear()
-    planner.all_stations.cache_clear()
+    station_table.all_stations.cache_clear()
     place_search._resolve.cache_clear()
 
 

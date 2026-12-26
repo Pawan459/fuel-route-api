@@ -12,7 +12,9 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .errors import NoPlanError, RoutingUnavailableError
+from .fuel import Station
 from .geo import decode_polyline, resample, simplify, unit_vectors
+from .stations import stations_along
 
 METERS_PER_MILE = 1609.344
 SAMPLE_MILES = 0.5  # spacing of the points that stations are matched against
@@ -33,14 +35,13 @@ class Route:
     miles: float
     hours: float
     line: np.ndarray  # longitude, latitude, ready to be drawn
-    vectors: np.ndarray  # unit vectors at even steps along the route, for matching stations
-    step_miles: float  # from one vector to the next
+    stations: list[Station]  # the ones it passes, matched once and cached with it
 
 
 def get_route(start: tuple[float, float], finish: tuple[float, float]) -> tuple[Route, float]:
     """The route and the seconds spent on the network, which is 0 if the route was cached."""
-    # 4 decimals is about 10 m.
-    key = "route:v3:" + ":".join(f"{value:.4f}" for value in (*start, *finish))
+    places = ":".join(f"{value:.4f}" for value in (*start, *finish))  # 4 decimals: about 10 m
+    key = f"route:v4:{settings.CORRIDOR_MILES}:{places}"
     route = cache.get(key)
     if route is not None:
         return route, 0.0
@@ -90,5 +91,6 @@ def build_route(payload: dict) -> Route:
     samples, _ = resample(points, SAMPLE_MILES)
     # Our sum of straight pieces is about 0.2% short of OSRM's length, so OSRM's is divided.
     step_miles = miles / (len(samples) - 1)
-    line = np.round(simplify(points, DRAWING_TOLERANCE_MILES)[:, ::-1], 5)
-    return Route(miles, best["duration"] / 3600, line, unit_vectors(samples), step_miles)
+    line = np.round(simplify(points, DRAWING_TOLERANCE_MILES)[:, ::-1], 4)  # about 10 m
+    stations = stations_along(unit_vectors(samples), step_miles)
+    return Route(miles, best["duration"] / 3600, line, stations)
