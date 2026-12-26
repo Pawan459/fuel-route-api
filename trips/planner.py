@@ -71,7 +71,7 @@ def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[d
     except FuelGapError as gap:
         last = max((s.mile for s in route.stations if s.mile <= gap.mile), default=0)
         needed = ceil(gap.next_mile / mpg)
-        hint = f" Start with {needed} gallons or more." if needed <= settings.TANK_GALLONS else ""
+        hint = f" Getting there takes {needed} gallons." if needed <= settings.TANK_GALLONS else ""
         raise NoPlanError(
             f"The tank runs dry at mile {gap.mile:.0f}. The price file has no station on this "
             f"route between mile {last:.0f} and mile {gap.next_mile:.0f}.{hint}",

@@ -149,7 +149,7 @@ def test_fuel_gap_is_explained(client, stations, osrm):
     assert error["code"] == "fuel_gap"
     assert error["runs_dry_at_mile"] == 10
     assert error["gap_miles"] == [0, pytest.approx(53.7, abs=0.3)]
-    assert "Start with 6 gallons or more." in error["message"]
+    assert "Getting there takes 6 gallons." in error["message"]
     assert get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=6).json()["fuel"]
 
 
