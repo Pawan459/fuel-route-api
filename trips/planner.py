@@ -17,6 +17,7 @@ from .stations import all_stations
 
 def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -> dict[str, Any]:
     began = time.perf_counter()
+    all_stations()  # says so if the data is not loaded; otherwise no place would be found
     origin, destination = resolve(start, "start"), resolve(finish, "finish")
     if (origin.lat, origin.lon) == (destination.lat, destination.lon):
         raise PlaceError("The start and the finish are the same place.", "same_place")

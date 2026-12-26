@@ -1,6 +1,10 @@
+import io
+import logging
+
 import httpx
 import pytest
 
+from config import settings as shipped
 from trips import routing
 from trips.models import FuelStation
 
@@ -180,8 +184,21 @@ def test_every_error_has_the_same_shape(client):
     assert client.get("/api/route/?format=xml").json()["error"]["code"] == "invalid_input"
 
 
-def test_no_stations_loaded(client, osrm):
+def test_a_crash_is_logged_but_not_shown(client, monkeypatch):
+    assert not shipped.DEBUG  # its error page shows the settings and the code
+    [handler] = logging.getLogger("django").handlers
+    monkeypatch.setattr(handler, "stream", io.StringIO())
+    monkeypatch.setattr("trips.views.plan_trip", None)
+    client.raise_request_exception = False
     response = get(client, start="Westtown, CO", finish="Easttown, KS")
+    assert response.status_code == 500
+    assert b"Traceback" not in response.content
+    assert "Traceback" in handler.stream.getvalue()
+
+
+def test_no_stations_loaded(client, osrm):
+    # The places are loaded by the same command, so this may not say that the place is unknown.
+    response = get(client, start="Nowhereville", finish="Easttown, KS")
     assert response.status_code == 503
     # Loading the data is enough; no restart is needed.
     FuelStation.objects.create(

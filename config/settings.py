@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from django.core.management.utils import get_random_secret_key
+
 # NumPy's matrix library starts one thread per core of the machine, even in a container that may use
 # only a few of them. The threads then wait for each other: 110 ms instead of 7 for one route.
 # This has to be set before NumPy is imported.
@@ -11,8 +13,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-only" if DEBUG else "")
+DEBUG = os.environ.get("DJANGO_DEBUG") == "1"  # off by default: its error pages show too much
+SECRET_KEY = get_random_secret_key()  # nothing is signed with it, so every start may use a new one
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = ["rest_framework", "trips"]
@@ -69,6 +71,14 @@ REST_FRAMEWORK = {
 }
 
 TIME_ZONE = "UTC"
+
+# Without this, Django prints no errors unless DEBUG is on.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"django": {"handlers": ["console"]}},
+}
 
 # --- Trip planning ---------------------------------------------------------
 
