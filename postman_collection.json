@@ -10,6 +10,50 @@
       "value": "http://127.0.0.1:8000"
     }
   ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// These run after every request, before its own checks.",
+          "if (pm.response.code === 200) {",
+          "  const { fuel, fuel_stops: stops, ...trip } = pm.response.json();",
+          "",
+          "  pm.test(\"the tank never runs dry and never holds more than 50 gallons\", () => {",
+          "    let miles = fuel.start_gallons * 10;",
+          "    for (const stop of stops) {",
+          "      miles -= stop.leg_miles;",
+          "      pm.expect(miles, `arriving at stop ${stop.number}`).to.be.at.least(-0.5);",
+          "      miles += stop.gallons * 10;",
+          "      pm.expect(miles, `leaving stop ${stop.number}`).to.be.at.most(500.5);",
+          "    }",
+          "    pm.expect(miles, \"arriving at the finish\").to.be.at.least(trip.last_leg_miles - 0.5);",
+          "  });",
+          "",
+          "  pm.test(\"the legs add up to the distance\", () => {",
+          "    const sum = stops.reduce((total, stop) => total + stop.leg_miles, trip.last_leg_miles);",
+          "    pm.expect(sum).to.be.closeTo(trip.distance_miles, 0.1 * stops.length + 0.1);",
+          "  });",
+          "",
+          "  pm.test(\"gallons x price adds up to the total\", () => {",
+          "    const sum = stops.reduce((total, stop) => total + stop.gallons * stop.price_per_gallon, 0);",
+          "    pm.expect(sum).to.be.closeTo(fuel.total_cost, 0.01 * stops.length + 0.001);",
+          "  });",
+          "",
+          "  pm.test(\"with stop_cost counted, it is no dearer than the plan with the lowest price\", () => {",
+          "    const stopCost = Number(pm.request.url.query.get(\"stop_cost\") ?? 5);",
+          "    const { total_cost: price, stops: count } = fuel.lowest_possible;",
+          "    pm.expect(fuel.total_cost).to.be.at.least(price - 0.1);",
+          "    pm.expect(fuel.total_cost + stopCost * stops.length).to.be.at.most(price + stopCost * count + 0.1);",
+          "  });",
+          "",
+          "  pm.test(\"at most one routing call\", () => pm.expect(trip.meta.routing_calls).to.be.at.most(1));",
+          "}"
+        ]
+      }
+    }
+  ],
   "item": [
     {
       "name": "1. Coast to coast",
@@ -19,17 +63,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));"
+              "const body = pm.response.json();",
+              "pm.test(\"about $704, with 7 stops\", () => {",
+              "  pm.expect(body.fuel.total_cost).to.be.closeTo(704, 10); // the road data may change a little",
+              "  pm.expect(body.fuel_stops).to.have.lengthOf(7);",
+              "});"
             ]
           }
         }
@@ -69,17 +108,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "const body = pm.response.json();",
               "pm.test(\"no routing call\", () => pm.expect(body.meta.routing_calls).to.eql(0));"
             ]
           }
@@ -120,18 +150,11 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
-              "pm.test(\"this is the lowest price\", () => pm.expect(body.fuel.total_cost).to.be.closeTo(body.fuel.lowest_possible.total_cost, 0.1));"
+              "const body = pm.response.json();",
+              "pm.test(\"this is the lowest price\", () => {",
+              "  pm.expect(body.fuel.total_cost).to.eql(body.fuel.lowest_possible.total_cost);",
+              "});"
             ]
           }
         }
@@ -175,17 +198,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "const body = pm.response.json();",
               "pm.test(\"nothing bought\", () => pm.expect(body.fuel.total_cost).to.eql(0));",
               "pm.test(\"the response explains the $0\", () => {",
               "  pm.expect(body.summary).to.include(\"No fuel stop is needed\");",
@@ -230,18 +244,11 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
-              "pm.test(\"every gallon bought\", () => pm.expect(body.fuel.gallons_bought).to.be.closeTo(body.fuel.gallons_burned, 0.01));"
+              "const body = pm.response.json();",
+              "pm.test(\"every gallon bought\", () => {",
+              "  pm.expect(body.fuel.gallons_bought).to.be.closeTo(body.fuel.gallons_burned, 0.01);",
+              "});"
             ]
           }
         }
@@ -285,17 +292,13 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));"
+              "const body = pm.response.json();",
+              "pm.test(\"the route starts and ends at these points\", () => {",
+              "  const [, start, finish] = body.map.features;",
+              "  pm.expect(start.geometry.coordinates).to.eql([-122.3321, 47.6062]);",
+              "  pm.expect(finish.geometry.coordinates).to.eql([-80.1918, 25.7617]);",
+              "});"
             ]
           }
         }
@@ -303,7 +306,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "description": "",
+        "description": "Seattle to Miami, as latitude,longitude.",
         "url": {
           "raw": "{{base_url}}/api/route/?start=47.6062,-122.3321&finish=25.7617,-80.1918",
           "host": [
@@ -335,17 +338,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "const body = pm.response.json();",
               "pm.test(\"200\", () => pm.response.to.have.status(200));",
-              "pm.test(\"no leg is longer than 500 miles\", () => {",
-              "  const legs = body.fuel_stops.map((s) => s.leg_miles).concat(body.last_leg_miles);",
-              "  pm.expect(Math.max(...legs)).to.be.at.most(500);",
-              "});",
-              "pm.test(\"gallons x price adds up to the total\", () => {",
-              "  const sum = body.fuel_stops.reduce((t, s) => t + s.gallons * s.price_per_gallon, 0);",
-              "  pm.expect(sum).to.be.closeTo(body.fuel.total_cost, 0.01 * body.fuel_stops.length + 0.001);",
-              "});",
-              "pm.test(\"at most one routing call\", () => pm.expect(body.meta.routing_calls).to.be.at.most(1));",
+              "const body = pm.response.json();",
               "pm.test(\"Boston, MA and Denver, CO were used, with a note\", () => {",
               "  pm.expect(body.start.label).to.eql(\"Boston, MA\");",
               "  pm.expect(body.finish.label).to.eql(\"Denver, CO\");",
@@ -391,9 +385,15 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "const { error } = pm.response.json();",
               "pm.test(\"400 ambiguous_place\", () => {",
               "  pm.response.to.have.status(400);",
-              "  pm.expect(pm.response.json().error.code).to.eql(\"ambiguous_place\");",
+              "  pm.expect(error.code).to.eql(\"ambiguous_place\");",
+              "});",
+              "pm.test(\"the options can be used as the start\", () => {",
+              "  pm.expect(error.field).to.eql(\"start\");",
+              "  pm.expect(error.options).to.have.lengthOf.above(1);",
+              "  pm.expect(error.options[0].coordinates).to.match(/^-?[\\d.]+,-?[\\d.]+$/);",
               "});"
             ]
           }
@@ -434,10 +434,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "const { error } = pm.response.json();",
               "pm.test(\"400 outside_usa\", () => {",
               "  pm.response.to.have.status(400);",
-              "  pm.expect(pm.response.json().error.code).to.eql(\"outside_usa\");",
-              "});"
+              "  pm.expect(error.code).to.eql(\"outside_usa\");",
+              "});",
+              "pm.test(\"the start is the wrong one\", () => pm.expect(error.field).to.eql(\"start\"));"
             ]
           }
         }
@@ -445,7 +447,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "description": "",
+        "description": "Toronto is refused, before any routing call.",
         "url": {
           "raw": "{{base_url}}/api/route/?start=Toronto, ON&finish=Denver, CO",
           "host": [
@@ -477,9 +479,14 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "const { error } = pm.response.json();",
               "pm.test(\"422 fuel_gap\", () => {",
               "  pm.response.to.have.status(422);",
-              "  pm.expect(pm.response.json().error.code).to.eql(\"fuel_gap\");",
+              "  pm.expect(error.code).to.eql(\"fuel_gap\");",
+              "});",
+              "pm.test(\"the gap is longer than a tank\", () => {",
+              "  const [from, to] = error.gap_miles;",
+              "  pm.expect(to - from).to.be.above(500);",
               "});"
             ]
           }
@@ -520,9 +527,10 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "const { error } = pm.response.json();",
               "pm.test(\"422 no_route\", () => {",
               "  pm.response.to.have.status(422);",
-              "  pm.expect(pm.response.json().error.code).to.eql(\"no_route\");",
+              "  pm.expect(error.code).to.eql(\"no_route\");",
               "});"
             ]
           }
@@ -531,7 +539,7 @@
       "request": {
         "method": "GET",
         "header": [],
-        "description": "",
+        "description": "Honolulu to Los Angeles.",
         "url": {
           "raw": "{{base_url}}/api/route/?start=Honolulu, HI&finish=Los Angeles, CA",
           "host": [
