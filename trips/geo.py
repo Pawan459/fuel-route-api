@@ -28,9 +28,14 @@ def unit_vectors(points: np.ndarray) -> np.ndarray:
     return np.column_stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)))
 
 
+def dot(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The dot product of every row of a with the same row of b."""
+    return np.einsum("ij,ij->i", a, b)
+
+
 def length(vectors: np.ndarray) -> np.ndarray:
     """The length of every row. np.linalg.norm gives the same, but takes longer on short rows."""
-    return np.sqrt(np.einsum("ij,ij->i", vectors, vectors))
+    return np.sqrt(dot(vectors, vectors))
 
 
 def chord_to_miles(chord: np.ndarray) -> np.ndarray:
@@ -79,16 +84,18 @@ def simplify(points: np.ndarray, tolerance_miles: float) -> np.ndarray:
     """Drop vertices that hardly change the drawn line: in every round, up to every second one.
 
     Going a -> b -> c instead of a -> c, b is at most sqrt(|abc|^2 - |ac|^2) / 2 off the line a-c.
+    With the legs p = b - a and q = c - b, that is sqrt(2 (|p| |q| - p.q)) / 2.
     The small errors of several rounds can add up, so choose a tolerance below what may be seen.
     """
-    limit = (2 * tolerance_miles / EARTH_RADIUS_MILES) ** 2
+    limit = 2 * (tolerance_miles / EARTH_RADIUS_MILES) ** 2
     line = unit_vectors(points)
     for _ in range(12):
-        a, b, c = line[:-2:2], line[1:-1:2], line[2::2]
-        detour = length(b - a) + length(c - b)
+        legs = np.diff(line, axis=0)
+        p, q = legs[:-1:2], legs[1::2]
         keep = np.ones(len(line), dtype=bool)
-        keep[1:-1:2] = detour**2 - length(c - a) ** 2 > limit
-        points, line = points[keep], line[keep]
+        keep[1:-1:2] = length(p) * length(q) - dot(p, q) > limit
+        kept = np.flatnonzero(keep)  # numbers select rows faster than booleans do
+        points, line = points[kept], line[kept]
     return points
 
 

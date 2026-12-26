@@ -117,7 +117,9 @@ def value_of_starting_fuel(route: Route, start_gallons: float) -> dict[str, Any]
     Its worth is shown beside it, at the median price of the stations this trip can use.
     """
     used = round(min(start_gallons, route.miles / settings.MILES_PER_GALLON), 3)
-    prices = [s.price for s in route.stations] or [s["price"] for s in all_stations()[0]]
+    prices = [s.price for s in route.stations]
+    if not prices:
+        prices = [s["price"] for town in all_stations()[0] for s in town]
     price = round(median(prices), 3)
     return {
         "gallons_used": used,
