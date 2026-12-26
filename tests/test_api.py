@@ -73,9 +73,10 @@ def test_a_new_corridor_matches_the_stations_again(client, stations, osrm, setti
 
 
 def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, monkeypatch):
-    def ask(encoding="gzip", **params):
+    def ask(encoding="gzip", accept="*/*", **params):
         params = {"start": "Westtown, CO", "finish": "Easttown, KS", **params}
-        return client.get("/api/route/", params, headers={"accept-encoding": encoding})
+        headers = {"accept-encoding": encoding, "accept": accept}
+        return client.get("/api/route/", params, headers=headers)
 
     first, second = ask(), ask()
     assert "Age" not in first and "Age" not in second
@@ -84,7 +85,8 @@ def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, mon
     assert third.content == second.content  # compressed once
     assert third["Content-Encoding"] == "gzip"
     assert third["Age"] == "0"
-    for other in ({"start_gallons": 20}, {"encoding": "identity"}):
+    indented = {"accept": "application/json; indent=4"}
+    for other in ({"start_gallons": 20}, {"encoding": "identity"}, indented):
         with pytest.raises(TypeError):  # another question, or another form of the reply
             ask(**other)
 

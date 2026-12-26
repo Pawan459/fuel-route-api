@@ -2,7 +2,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.urls import reverse
-from django.utils.cache import patch_cache_control
+from django.utils.cache import patch_cache_control, patch_vary_headers
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -35,6 +35,7 @@ class RouteView(APIView):
         plan = plan_trip(**query.validated_data)
         page = f"{reverse('map')}?{urlencode(query.validated_data)}"
         response = Response({"map_url": request.build_absolute_uri(page), **plan})
+        patch_vary_headers(response, ["Accept"])  # "indent=4" in it gives another reply
         # A reply that made a routing call is not kept, so a repeated one never claims a call.
         if not plan["meta"]["routing_calls"]:
             patch_cache_control(response, public=True, max_age=settings.REPLY_SECONDS)
