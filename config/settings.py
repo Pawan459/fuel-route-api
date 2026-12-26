@@ -77,7 +77,7 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"django": {"handlers": ["console"]}},
+    "loggers": {"django.request": {"handlers": ["console"], "propagate": False}},
 }
 
 # --- Trip planning ---------------------------------------------------------

@@ -186,7 +186,7 @@ def test_every_error_has_the_same_shape(client):
 
 def test_a_crash_is_logged_but_not_shown(client, monkeypatch):
     assert not shipped.DEBUG  # its error page shows the settings and the code
-    [handler] = logging.getLogger("django").handlers
+    handler = logging.getLogger("django.request").handlers[0]
     monkeypatch.setattr(handler, "stream", io.StringIO())
     monkeypatch.setattr("trips.views.plan_trip", None)
     client.raise_request_exception = False
