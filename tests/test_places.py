@@ -15,6 +15,7 @@ pytestmark = pytest.mark.usefixtures("places")
         ("Springfield, MO, USA", "Springfield, MO"),
         ("Springfield Illinois United States", "Springfield, IL"),
         ("St. Louis, MO", "Saint Louis, MO"),
+        ("N. Platte, NE", "North Platte, NE"),
         ("New York", "New York, NY"),
         ("New York City, NY", "New York, NY"),
         ("NYC", "New York, NY"),
@@ -26,6 +27,7 @@ pytestmark = pytest.mark.usefixtures("places")
         ("Fort Washington", "Fort Washington, PA"),
         ("Dallas", "Dallas, TX"),  # the hamlet in Alabama does not make it ambiguous
         ("Dallas, AL", "Dallas, AL"),
+        ("Tenfold", "Tenfold, OH"),  # 50,000 people against 5,000: ten times is enough
     ],
 )
 def test_finds(text, label):
@@ -65,10 +67,6 @@ def test_uses_the_dominant_place_and_says_so():
     assert "Boston, MA was used" in boston.note
     assert "666,442" in boston.note and "1,520" in boston.note
     assert [place["name"] for place in boston.alternatives] == ["Boston, GA", "Boston, IN"]
-
-
-def test_exactly_ten_times_is_enough():
-    assert resolve("Tenfold", "start").label == "Tenfold, OH"
 
 
 def test_a_name_with_a_state_needs_no_note():

@@ -1,5 +1,6 @@
 import gzip
 
+from django.core.cache import cache
 from django.core.management import call_command
 
 from trips.models import FuelStation, Place
@@ -26,8 +27,10 @@ def test_load_data(db, settings, tmp_path, capsys):
     (tmp_path / "fuel_prices.csv").write_text(PRICES)
     settings.DATA_DIR = tmp_path
     call_command("load_data")
+    cache.set("route", "with the old stations")
     call_command("load_data")  # running it again changes nothing
 
+    assert cache.get("route") is None
     assert Place.objects.count() == 4
     stations = {station.opis_id: station for station in FuelStation.objects.all()}
     assert sorted(stations) == [7, 8, 9]

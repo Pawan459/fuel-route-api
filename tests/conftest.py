@@ -26,9 +26,9 @@ def encode_polyline(points):
 
 
 def straight_road(start, finish):
-    """What OSRM would answer if every road were straight."""
+    """What OSRM would answer if every road were straight, and a little longer than its line."""
     points = np.linspace(start, finish, 400)
-    miles = routing.resample(points, 1)[1][-1]
+    miles = routing.resample(points, 1)[1][-1] * 1.01
     return {
         "code": "Ok",
         "routes": [
@@ -73,6 +73,7 @@ def places(db):
         ("Midway", "Hall", "GA", 34.0, -84.0, 0),
         ("New York", "", "NY", 40.71, -74.0, 8_500_000),
         ("Fort Washington", "", "PA", 40.1, -75.2, 5_000),
+        ("North Platte", "", "NE", 41.1, -100.8, 23_000),
         ("Honolulu", "", "HI", 21.3, -157.85, 345_000),
         ("Boston", "Suffolk", "MA", 42.36, -71.06, 666_442),
         ("Boston", "Thomas", "GA", 30.79, -83.79, 1_520),
@@ -100,7 +101,7 @@ def places(db):
 
 @pytest.fixture
 def stations(db):
-    """Along the same line: about 485 miles from Westtown to Easttown."""
+    """Along the same line: about 488 miles from Westtown to Easttown."""
 
     def station(opis_id, lat, lon, price):
         return FuelStation(
@@ -116,7 +117,7 @@ def stations(db):
 
     FuelStation.objects.bulk_create(
         [
-            station(1, 39.00, -103.0, 3.50),
+            station(1, 39.00, -103.0, 3.60),
             station(2, 39.02, -101.0, 3.00),
             station(3, 39.00, -98.0, 3.25),
             station(4, 39.50, -100.0, 1.00),  # cheap, but 35 miles off the road

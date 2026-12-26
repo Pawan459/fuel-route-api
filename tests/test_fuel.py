@@ -85,10 +85,6 @@ def plan(stations, trip, start=500, stop_cost=0):
     return [(p.station.mile, round(p.gallons, 6)) for p in purchases]
 
 
-def test_nothing_to_buy_when_the_tank_covers_the_trip():
-    assert plan([(100, 3.0)], 500) == []
-
-
 def test_buys_only_enough_to_reach_a_cheaper_station():
     assert plan([(400, 4.0), (700, 3.0)], 1000) == [(400, 20), (700, 30)]
 
@@ -111,9 +107,9 @@ def test_equal_prices_do_not_add_a_stop():
 
 
 def test_equal_totals_with_a_stop_cost_take_the_fewest_stops():
-    # One stop at $3 costs as much as two stops at $2 and $3, with the $1 for the second.
-    stations = [Station(0, 2), Station(2, 3), Station(5, 3)]
-    assert len(plan_fuel(stations, 6, start_miles=4, range_miles=5, mpg=1, stop_cost=1)) == 1
+    # A full tank at 10 cents less saves exactly the $5 that one more stop costs.
+    stations = [(320, 3.099), (630, 2.999), (720, 3.099)]
+    assert plan(stations, 1200, stop_cost=5) == [(320, 22), (720, 48)]
 
 
 def test_same_mile_uses_the_cheaper_price():

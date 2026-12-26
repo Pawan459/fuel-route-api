@@ -27,20 +27,37 @@ def upstream(monkeypatch):
 
 
 def test_plan_adds_up(client, stations, osrm):
-    response = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=20)
+    response = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=10)
     body = response.json()
     assert response.status_code == 200
-    # 20 gallons reach mile 200: past station 1 ($3.50), as far as station 2 ($3.00).
-    # Station 4 is the cheapest in the file, but it is not on the route.
-    assert [stop["name"] for stop in body["fuel_stops"]] == ["Station 2"]
-    fuel = body["fuel"]
-    assert fuel["gallons_bought"] == pytest.approx(fuel["gallons_burned"] - 20, abs=0.01)
-    assert fuel["total_cost"] == pytest.approx(sum(s["cost"] for s in body["fuel_stops"]))
-    for stop in body["fuel_stops"]:
+    # 10 gallons reach mile 100. So station 1 ($3.60, mile 54) sells enough to get to station 2
+    # ($3.00, mile 163). Station 4 is the cheapest in the file, but it is not on the route.
+    first, second = stops = body["fuel_stops"]
+    assert [stop["name"] for stop in stops] == ["Station 1", "Station 2"]
+    assert (first["mile"], second["mile"]) == (
+        pytest.approx(54.3, abs=0.4),
+        pytest.approx(162.9, abs=0.4),
+    )
+    assert first["range_left_on_arrival"] == pytest.approx(100 - first["mile"], abs=0.2)
+    assert second["range_left_on_arrival"] == 0
+    assert second["miles_from_route"] == pytest.approx(1.4, abs=0.1)
+    for stop in stops:
         assert stop["cost"] == round(stop["gallons"] * stop["price_per_gallon"], 2)
-    legs = [stop["leg_miles"] for stop in body["fuel_stops"]] + [body["last_leg_miles"]]
-    assert max(legs) <= 500
+    fuel = body["fuel"]
+    assert fuel["total_cost"] == pytest.approx(first["cost"] + second["cost"])
+    assert fuel["gallons_bought"] == pytest.approx(fuel["gallons_burned"] - 10, abs=0.01)
+    legs = [first["leg_miles"], second["leg_miles"], body["last_leg_miles"]]
     assert sum(legs) == pytest.approx(body["distance_miles"], abs=0.2)
+    assert body["driving_hours"] == pytest.approx(body["distance_miles"] / 60, abs=0.1)
+
+
+def test_a_stop_that_saves_too_little_is_left_out(client, stations, osrm):
+    trip = {"start": "Westtown, CO", "finish": "Easttown, KS", "start_gallons": 10}
+    cheapest = get(client, **trip, stop_cost=0).json()["fuel"]
+    body = get(client, **trip, stop_cost=50).json()
+    assert [stop["name"] for stop in body["fuel_stops"]] == ["Station 1"]
+    assert body["fuel"]["total_cost"] > cheapest["total_cost"]
+    assert body["fuel"]["lowest_possible"] == {"total_cost": cheapest["total_cost"], "stops": 2}
 
 
 def test_map_is_geojson_with_route_ends_and_stops(client, stations, osrm):
@@ -49,6 +66,7 @@ def test_map_is_geojson_with_route_ends_and_stops(client, stations, osrm):
     kinds = [feature["properties"]["kind"] for feature in features]
     assert kinds == ["route", "start", "finish", "fuel_stop"]
     assert features[0]["geometry"]["coordinates"][0] == [-104.0, 39.0]  # longitude first
+    assert "start_gallons=20" in body["map_url"]
     page = client.get(body["map_url"])
     assert page.status_code == 200
     # OpenStreetMap refuses tile requests that carry no Referer.
@@ -60,6 +78,8 @@ def test_one_routing_call_then_none(client, stations, osrm):
     second = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=20).json()
     assert len(osrm) == 1
     assert [first["meta"]["routing_calls"], second["meta"]["routing_calls"]] == [1, 0]
+    get(client, start="Westtown, CO", finish="Neartown, KS")
+    assert len(osrm) == 2
 
 
 def test_a_new_corridor_matches_the_stations_again(client, stations, osrm, settings):
@@ -104,8 +124,8 @@ def test_short_trip_buys_nothing(client, stations, osrm):
     fuel = body["fuel"]
     assert fuel["total_cost"] == 0
     # The response explains the $0 and shows what the fuel burnt is worth.
-    assert body["summary"].startswith("No fuel stop is needed: the trip burns 48.3 gallons")
-    assert fuel["starting_fuel"]["price_assumed"] == 3.25  # the median of 3.00, 3.25 and 3.50
+    assert body["summary"].startswith("No fuel stop is needed: the trip burns 48.8 gallons")
+    assert fuel["starting_fuel"]["price_assumed"] == 3.25  # the median of 3.00, 3.25 and 3.60
     assert fuel["starting_fuel"]["gallons_used"] == fuel["gallons_burned"]
     assert fuel["starting_fuel"]["worth"] == round(fuel["gallons_burned"] * 3.25, 2)
     assert fuel["total_cost_with_starting_fuel"] == fuel["starting_fuel"]["worth"]
@@ -113,8 +133,8 @@ def test_short_trip_buys_nothing(client, stations, osrm):
 
 def test_empty_tank_pays_for_every_gallon(client, stations, osrm):
     FuelStation.objects.create(
-        opis_id=5, name="E", address="", city="", state="KS", price=3, lat=39, lon=-97
-    )
+        opis_id=5, name="E", address="", city="", state="KS", price=3, lat=39, lon=-96.95
+    )  # 3 miles ahead, which counts as being at the start
     body = get(client, start="Neartown, KS", finish="Easttown, KS", start_gallons=0).json()
     fuel = body["fuel"]
     assert fuel["gallons_bought"] == fuel["gallons_burned"]
@@ -148,7 +168,7 @@ def test_fuel_gap_is_explained(client, stations, osrm):
     assert response.status_code == 422
     assert error["code"] == "fuel_gap"
     assert error["runs_dry_at_mile"] == 10
-    assert error["gap_miles"] == [0, pytest.approx(53.7, abs=0.3)]
+    assert error["gap_miles"] == [0, pytest.approx(54.3, abs=0.4)]
     assert "Getting there takes 6 gallons." in error["message"]
     assert get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=6).json()["fuel"]
 
