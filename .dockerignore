@@ -1,8 +1,0 @@
-.git
-.venv
-.cache
-db.sqlite3
-**/__pycache__
-.pytest_cache
-.ruff_cache
-.mypy_cache
