@@ -6,7 +6,7 @@ money, how much to buy at each stop, and what that costs.
 ```bash
 uv sync                         # needs uv: https://docs.astral.sh/uv/ (no account, no API key)
 uv run manage.py migrate
-uv run manage.py load_data      # about 8 seconds
+uv run manage.py load_data      # about 10 seconds
 uv run manage.py runserver
 ```
 
@@ -22,8 +22,8 @@ uv run manage.py runserver
 | 500 mile range, 10 miles per gallon | No leg is longer than the fuel in the tank allows | `config/settings.py` |
 | Total money spent on fuel | `fuel.total_cost` | `trips/planner.py` |
 | The attached price file | 6,597 of its 6,626 US stations are located, once, by `load_data` | `load_data.py` |
-| Few calls to a free routing API | One OSRM call for a new route, none for a known one | `trips/routing.py` |
-| Quick | About 0.4 s for a new route, a few milliseconds for a known one | [Speed](#speed) |
+| Few calls to a free routing API | One OSRM call for a new route, none for a saved one | `trips/routing.py` |
+| Quick | About half a second for a new route, a few milliseconds for a saved one | [Speed](#speed) |
 | Latest stable Django | Django 6.1, Python 3.15 (3.12 or newer works) | `pyproject.toml` |
 
 ## The API: `GET /api/route/`
@@ -45,13 +45,14 @@ New York to Los Angeles, shortened:
     {"number": 1, "name": "SHEETZ #639", "city": "Youngstown", "state": "OH", "price_per_gallon": 3.059,
      "gallons": 35.284, "cost": 107.93, "mile": 390.6, "range_left_on_arrival": 109.4}
   ],
-  "meta": {"routing_calls": 1, "routing_ms": 878.0, "compute_ms": 77.3}
+  "meta": {"routing_calls": 1}
 }
 ```
 
 Errors have one shape, `{"error": {"code": "...", "message": "..."}}`:
 
-- 400: `invalid_input`, `place_not_found`, `ambiguous_place` (with the options), `outside_usa`, `same_place`
+- 400: `invalid_input` (with the fields), `place_not_found`, `ambiguous_place` (with the options), `outside_usa`,
+  `same_place`
 - 422: `fuel_gap` (no station for longer than the tank lasts), `no_route`
 - 502: `routing_timeout`, `routing_unavailable`. 503: `no_data`, when no stations are loaded
 
@@ -62,9 +63,10 @@ Errors have one shape, `{"error": {"code": "...", "message": "..."}}`:
 `geo.py`) and saved on disk together with them.
 
 **Which stations are on the route.** The price file has no coordinates, so a station is placed at the centre of its
-city. On New York to Los Angeles, 193 stations have I-80 in their address: their city centres are a median of 1.9
-miles from the route, and 95% are within 5.1. So the corridor is 5 miles. The detour is reported
-(`miles_from_route`) but not charged, because most of it is this error and not real driving.
+city. About 190 stations between New York and Los Angeles have I-80, the road of that route, in their address. Half of
+their city centres are within 2 miles of the route, and 95% within about 5. So a station counts as on the route up to
+5 miles away. The distance is reported (`miles_from_route`) but not charged, because most of it is this error and not
+real driving.
 
 **Names that fit several places.** The largest is used if it has at least ten times the people of the next one, and
 the response says so (Boston: 666,442 against 1,520). Otherwise the request is refused with the list (Springfield:
@@ -84,8 +86,8 @@ the response says so (Boston: 666,442 against 1,520). Otherwise the request is r
    in road order. Of several plans at the same total, it returns one with the fewest stops.
    The tests compare it with a brute-force solver on 20,000 random trips.
 
-**Why `stop_cost` is 5.** The strict minimum leaves the highway for as little as half a gallon. Over ten trips it
-makes 79 stops where the default makes 37, and saves $29 in total.
+**Why `stop_cost` is 5.** The strict minimum leaves the highway for as little as half a gallon. On these three trips it
+makes 34 stops where the default makes 15, and saves $13.81 in total.
 
 | Trip, full tank at the start | Default | Strict minimum |
 |---|---|---|
@@ -95,25 +97,24 @@ makes 79 stops where the default makes 37, and saves $29 in total.
 
 ## Speed
 
-A new route is one call to the routing server, about 350 ms, plus our own work. Processor time of our own work, median
+A new route is one call to the routing server, 350 to 500 ms, plus our own work. Processor time of our own work, median
 of 12 requests on a laptop:
 
 | | Dallas to Denver | New York to Los Angeles |
 |---|---|---|
-| New route | 8 ms | 30 ms |
-| Known route, new question (another tank, another `stop_cost`) | 2 ms | 8 ms |
-| Repeated question, from memory (it has an `Age` header) | 0.3 ms | 0.3 ms |
+| New route | 7 ms | 25 ms |
+| Saved route, new question (another tank, another `stop_cost`) | 3 ms | 10 ms |
+| Repeated question, from memory (it has an `Age` header) | 0.2 ms | 0.2 ms |
 
-`scripts/benchmark.py` times a running server over HTTP.
-
-Stop the server before `load_data`: a running one keeps the old stations and saves them with every new route. A browser may show a repeated trip from its own cache for up to an hour.
+`uv run scripts/benchmark.py` times a running server over HTTP. A route is saved for a week, an answer for an hour.
+Stop the server before `load_data`: a running one keeps the old stations in memory.
 
 ## Assumptions
 
 - **The car starts with a full tank, and that fuel is not money spent on the trip.** So a trip under 500 miles needs no
   stop and costs $0. The response says this, and shows what the fuel burnt is worth: $57.91 for Dallas to Austin.
   With `start_gallons=0` every gallon is bought, and the same trip costs $55.92. That needs a station within 5 miles
-  of the start; where there is none (Houston, Boston), the error says how many gallons are enough to reach the first.
+  of the start; where there is none (Houston, Boston), the error says how many gallons it takes to reach the first.
 - It may arrive empty, at a station or at the finish. Since positions are a few miles off, a real driver wants a
   reserve: lower `VEHICLE_RANGE_MILES` in the settings.
 - 487 US stations are in the file several times with different prices and no date. The median is used.
@@ -126,7 +127,9 @@ Stop the server before `load_data`: a running one keeps the old stations and sav
 - The file has no station in California north of Coachella, so Seattle to San Diego returns `fuel_gap`.
 - Street addresses are not understood, nor is a ZIP code without its city. Coordinates always work.
 - OSRM's public server routes cars, not trucks, allows one request a second and promises nothing. For real traffic, run
-  your own and set `OSRM_URL`.
+  your own and set `OSRM_URL`. The other variables are `DJANGO_ALLOWED_HOSTS`, `DATABASE_PATH` and `DJANGO_DEBUG`.
+- On a public address, run it with gunicorn (`uv run gunicorn config.wsgi --threads 4`) behind a proxy such as nginx.
+  Without one, a few unfinished requests can hold all its threads.
 
 ## Data sources
 
