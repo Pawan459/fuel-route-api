@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 436" role="img" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<title>Fuel cost of each trip, two ways of choosing stops</title>
+<rect width="860" height="436" rx="8" fill="#ffffff"/>
+<text x="20.0" y="32.0" font-size="17" fill="#191919" font-weight="600">What the plan saves</text>
+<text x="20.0" y="54.0" font-size="13" fill="#666666">Dollars spent on fuel, starting with a full tank</text>
+<rect x="470" y="44" width="12" height="12" rx="2" fill="#f47230"/>
+<text x="488.0" y="54.0" font-size="13" fill="#666666">fill up when nearly empty</text>
+<rect x="668" y="44" width="12" height="12" rx="2" fill="#257de0"/>
+<text x="686.0" y="54.0" font-size="13" fill="#666666">this API</text>
+<path d="M210.0 78V402" stroke="#e6e6e6"/>
+<text x="210.0" y="422.0" font-size="12" fill="#666666" text-anchor="middle">$0</text>
+<path d="M347.5 78V402" stroke="#e6e6e6"/>
+<text x="347.5" y="422.0" font-size="12" fill="#666666" text-anchor="middle">$250</text>
+<path d="M485.0 78V402" stroke="#e6e6e6"/>
+<text x="485.0" y="422.0" font-size="12" fill="#666666" text-anchor="middle">$500</text>
+<path d="M622.5 78V402" stroke="#e6e6e6"/>
+<text x="622.5" y="422.0" font-size="12" fill="#666666" text-anchor="middle">$750</text>
+<path d="M760.0 78V402" stroke="#e6e6e6"/>
+<text x="760.0" y="422.0" font-size="12" fill="#666666" text-anchor="middle">$1,000</text>
+<text x="198.0" y="116.0" font-size="13" fill="#191919" text-anchor="end">New York to Los Angeles</text>
+<path d="M210 92H638.1q4 0 4 4v10q0 4 -4 4H210z" fill="#f47230"/><text x="650.1" y="106.0" font-size="13" fill="#191919">$786</text>
+<path d="M210 112H593.0q4 0 4 4v10q0 4 -4 4H210z" fill="#257de0"/><text x="605.0" y="126.0" font-size="13" fill="#191919">$704</text>
+<text x="198.0" y="178.0" font-size="13" fill="#191919" text-anchor="end">Seattle to Miami</text>
+<path d="M210 154H703.7q4 0 4 4v10q0 4 -4 4H210z" fill="#f47230"/><text x="715.7" y="168.0" font-size="13" fill="#191919">$905</text>
+<path d="M210 174H674.2q4 0 4 4v10q0 4 -4 4H210z" fill="#257de0"/><text x="686.2" y="188.0" font-size="13" fill="#191919">$851</text>
+<text x="198.0" y="240.0" font-size="13" fill="#191919" text-anchor="end">Boston to Denver</text>
+<path d="M210 216H486.0q4 0 4 4v10q0 4 -4 4H210z" fill="#f47230"/><text x="498.0" y="230.0" font-size="13" fill="#191919">$509</text>
+<path d="M210 236H450.5q4 0 4 4v10q0 4 -4 4H210z" fill="#257de0"/><text x="462.5" y="250.0" font-size="13" fill="#191919">$445</text>
+<text x="198.0" y="302.0" font-size="13" fill="#191919" text-anchor="end">El Paso to Key West</text>
+<path d="M210 278H490.8q4 0 4 4v10q0 4 -4 4H210z" fill="#f47230"/><text x="502.8" y="292.0" font-size="13" fill="#191919">$518</text>
+<path d="M210 298H459.1q4 0 4 4v10q0 4 -4 4H210z" fill="#257de0"/><text x="471.1" y="312.0" font-size="13" fill="#191919">$460</text>
+<text x="198.0" y="364.0" font-size="13" fill="#191919" text-anchor="end">Dallas to Denver</text>
+<path d="M210 340H257.7q4 0 4 4v10q0 4 -4 4H210z" fill="#f47230"/><text x="269.7" y="354.0" font-size="13" fill="#191919">$94</text>
+<path d="M210 360H252.0q4 0 4 4v10q0 4 -4 4H210z" fill="#257de0"/><text x="264.0" y="374.0" font-size="13" fill="#191919">$84</text>
+</svg>

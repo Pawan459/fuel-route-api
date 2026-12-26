@@ -3,6 +3,8 @@
 Give it a start and a finish in the USA. It returns the driving route, where to buy fuel along it for the least
 money, how much to buy at each stop, and what that costs.
 
+![The map page: New York to Los Angeles, 7 numbered fuel stops, $703.68](docs/map.png)
+
 ```bash
 uv sync                         # needs uv: https://docs.astral.sh/uv/ (no account, no API key)
 uv run manage.py migrate
@@ -58,9 +60,18 @@ Errors have one shape, `{"error": {"code": "...", "message": "..."}}`:
 
 ## How it works
 
-`trips/planner.py` runs three steps: `places.py` (names to coordinates), `routing.py` (the one OSRM call) and `fuel.py`
-(where to buy, and how much). A new route is matched with its stations once (`stations.py`, with the geometry in
-`geo.py`) and saved on disk together with them.
+```mermaid
+flowchart LR
+    places["<b>places.py</b><br/>city names to<br/>coordinates, from<br/>a local table"]
+    routing["<b>routing.py</b><br/>the road, by one<br/>call to OSRM"]
+    stations["<b>stations.py</b><br/>the stations within<br/>5 miles of it"]
+    fuel["<b>fuel.py</b><br/>where to buy,<br/>and how much"]
+    places --> routing --> stations --> fuel
+    places -- "road saved before: no call" --> fuel
+```
+
+`trips/planner.py` runs these steps and builds the answer. A new road is saved on disk together with its stations, and
+a finished answer stays in memory for an hour.
 
 **Which stations are on the route.** The price file has no coordinates, so a station is placed at the centre of its
 city. About 190 stations between New York and Los Angeles have I-80, the road of that route, in their address. Half of
@@ -72,7 +83,10 @@ real driving.
 the response says so (Boston: 666,442 against 1,520). Otherwise the request is refused with the list (Springfield:
 169,954 against 154,749). A wrong guess plans the wrong trip; a refusal costs one more word.
 
-**The fuel plan** is the true minimum, not a rule of thumb:
+**The fuel plan** is the true minimum, not a rule of thumb. Each grey dot is a station; each blue line shows how far
+the fuel of one stop is burnt:
+
+![Station prices from New York to Los Angeles, and the 7 stops chosen, all among the lowest prices nearby](docs/fuel-plan.svg)
 
 1. Burn the oldest fuel first, and tag each mile with the station whose fuel is burnt on it. Each station is passed
    once, so its miles are one unbroken segment, and the segments come in road order.
@@ -86,25 +100,37 @@ the response says so (Boston: 666,442 against 1,520). Otherwise the request is r
    in road order. Of several plans at the same total, it returns one with the fewest stops.
    The tests compare it with a brute-force solver on 20,000 random trips.
 
-**Why `stop_cost` is 5.** The strict minimum leaves the highway for as little as half a gallon. On these three trips it
-makes 34 stops where the default makes 15, and saves $13.81 in total.
+## Benchmark: what the plan saves
 
-| Trip, full tank at the start | Default | Strict minimum |
-|---|---|---|
-| New York to Los Angeles | $703.68, 7 stops | $700.57, 14 stops |
-| Seattle to Miami | $851.23, 7 stops | $843.28, 18 stops |
-| Dallas to Denver | $83.61, 1 stop | $80.86, 2 stops |
+![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
+
+On these five trips the plan spends $268 less than filling up when nearly empty, or 10%. Dollars and number of stops, on
+the same roads with the same stations, starting with a full tank:
+
+| Trip | Fill up when nearly empty | Fill up at the cheapest in reach | **This API** | Strict minimum (`stop_cost=0`) |
+|---|---|---|---|---|
+| New York to Los Angeles | $785.64, 5 | $703.13, 11 | **$703.68, 7** | $700.57, 14 |
+| Seattle to Miami | $904.95, 6 | $853.74, 11 | **$851.23, 7** | $843.28, 18 |
+| Boston to Denver | $509.05, 4 | $456.58, 5 | **$444.62, 5** | $444.19, 8 |
+| El Paso to Key West | $517.86, 4 | $460.29, 8 | **$460.20, 4** | $455.10, 9 |
+| Dallas to Denver | $93.99, 1 | $80.86, 2 | **$83.61, 1** | $80.86, 2 |
+
+**Why `stop_cost` is 5.** The strict minimum leaves the highway for as little as half a gallon. On these five trips it
+makes 51 stops where the default makes 24, and saves $19.34 in total. `uv run scripts/draw_docs.py` repeats this
+benchmark and draws both charts.
 
 ## Speed
 
-A new route is one call to the routing server, 350 to 500 ms, plus our own work. Processor time of our own work, median
-of 12 requests on a laptop:
+![Time of a new route, a saved route and a repeated question](docs/speed.svg)
+
+Almost all of a new route is the wait for the free routing server, usually 0.3 to 0.5 s. Our own work, as processor
+time in milliseconds, median of 12 requests on a laptop:
 
 | | Dallas to Denver | New York to Los Angeles |
 |---|---|---|
-| New route | 7 ms | 25 ms |
-| Saved route, new question (another tank, another `stop_cost`) | 3 ms | 10 ms |
-| Repeated question, from memory (it has an `Age` header) | 0.2 ms | 0.2 ms |
+| New route | 9 | 30 |
+| Saved route, new question (another tank, another `stop_cost`) | 3 | 12 |
+| Repeated question, from memory (it has an `Age` header) | 0.2 | 0.3 |
 
 `uv run scripts/benchmark.py` times a running server over HTTP. A route is saved for a week, an answer for an hour.
 Stop the server before `load_data`: a running one keeps the old stations in memory.

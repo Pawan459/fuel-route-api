@@ -54,7 +54,7 @@ def main(address: str) -> None:
             elapsed, headers, _ = ask({**trip, "start_gallons": gallons})
             assert "Age" not in headers
             known.append(elapsed)
-    for _ in range(300):
+    for _ in range(50):
         for trip in trips:
             elapsed, headers, _ = ask({**trip, "start_gallons": 20})
             if "Age" in headers:  # every worker has its own memory, so a few are not repeats
