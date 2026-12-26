@@ -63,7 +63,7 @@ CACHE_MIDDLEWARE_SECONDS = 0  # keep only a reply that sets its own max-age: see
 REPLY_SECONDS = 60 * 60
 
 REST_FRAMEWORK = {
-    "DEFAULT_RENDERER_CLASSES": ["trips.renderers.JSONRenderer"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "URL_FORMAT_OVERRIDE": None,  # there is only JSON, so ?format= means nothing
     "UNAUTHENTICATED_USER": None,
