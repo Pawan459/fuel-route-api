@@ -79,7 +79,7 @@ def _resolve(text: str) -> Location:
             raise PlaceError(f"{lat},{lon} is not inside the USA.", "outside_usa")
         return Location(f"{lat},{lon}", lat, lon)
 
-    text = COUNTRY_OR_ZIP.sub("", text.strip(" ,"))
+    text = COUNTRY_OR_ZIP.sub("", text.strip(" ,'\""))
     name, state = split_state(text)
     # 'Fort Washington' looks like a town called Fort in Washington state; then try it whole.
     places = find_places(name, state) or ([] if "," in text else find_places(text, None))
@@ -94,7 +94,7 @@ def _resolve(text: str) -> Location:
     if place.population < max(settings.DOMINANT_RATIO * others[0].population, 1):
         raise PlaceError(
             f"'{text}' matches {len(places)} places, and none is far larger than the rest. "
-            "Add the state, or use the coordinates of one of the options.",
+            "Add the state if it is missing, or use the coordinates of one of the options.",
             "ambiguous_place",
             options=[option(p) for p in places],
         )

@@ -21,6 +21,7 @@ pytestmark = pytest.mark.usefixtures("places")
         ("Dallas, TX 75201", "Dallas, TX"),
         ("Dallas, TX 75201-1234, USA", "Dallas, TX"),
         ("Dallas, TX,", "Dallas, TX"),
+        ('"Dallas, TX"', "Dallas, TX"),
         ("New York New York", "New York, NY"),
         ("Fort Washington", "Fort Washington, PA"),
         ("Dallas", "Dallas, TX"),  # the hamlet in Alabama does not make it ambiguous
@@ -85,6 +86,7 @@ def test_options_start_with_the_largest():
 def test_an_option_of_an_ambiguous_place_can_be_used_as_input():
     with pytest.raises(PlaceError) as error:
         resolve("Midway, GA", "start")
+    assert "Add the state if it is missing" in str(error.value)
     options = error.value.extra["options"]
     assert [option["county"] for option in options] == ["Baker", "Hall"]
     assert resolve(options[1]["coordinates"], "start").lat == 34.0
