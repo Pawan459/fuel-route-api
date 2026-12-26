@@ -17,6 +17,10 @@ pytestmark = pytest.mark.usefixtures("places")
         ("St. Louis, MO", "Saint Louis, MO"),
         ("New York", "New York, NY"),
         ("New York City, NY", "New York, NY"),
+        ("NYC", "New York, NY"),
+        ("Dallas, TX 75201", "Dallas, TX"),
+        ("Dallas, TX 75201-1234, USA", "Dallas, TX"),
+        ("Dallas, TX,", "Dallas, TX"),
         ("New York New York", "New York, NY"),
         ("Fort Washington", "Fort Washington, PA"),
         ("Dallas", "Dallas, TX"),  # the hamlet in Alabama does not make it ambiguous
@@ -37,6 +41,7 @@ def test_coordinates():
     [
         ("Nowhereville, TX", "place_not_found"),
         ("???", "place_not_found"),
+        ("Maine", "place_not_found"),  # a state, and a hamlet in Wisconsin
         ("Toronto, ON", "outside_usa"),
         ("London, England", "outside_usa"),
         ("51.5, -0.12", "outside_usa"),

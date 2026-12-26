@@ -46,17 +46,17 @@ class Command(BaseCommand):
 
     def load_stations(self):
         with open(settings.DATA_DIR / "fuel_prices.csv", encoding="utf-8-sig") as file:
-            rows = list(csv.DictReader(file))
+            rows = [{k: v.strip() for k, v in row.items()} for row in csv.DictReader(file)]
         by_id = defaultdict(list)
         for row in rows:
-            if row["State"].strip() in STATE_CODES:
+            if row["State"] in STATE_CODES:
                 by_id[int(row["OPIS Truckstop ID"])].append(row)
 
         # Pass 1: the city name is unique in its state. Pass 2: it is not, so take the one
         # nearest to the other stations that buy from the same rack (wholesale terminal).
         located, unclear, unknown = {}, {}, []
         for opis_id, same in by_id.items():
-            city, state = same[0]["City"].strip(), same[0]["State"].strip()
+            city, state = same[0]["City"], same[0]["State"]
             places = find_places(city, state)
             if len(places) == 1:
                 located[opis_id] = (places[0].lat, places[0].lon)
@@ -83,10 +83,10 @@ class Command(BaseCommand):
         FuelStation.objects.bulk_create(
             FuelStation(
                 opis_id=opis_id,
-                name=same[0]["Truckstop Name"].strip(),
-                address=same[0]["Address"].strip(),
-                city=same[0]["City"].strip(),
-                state=same[0]["State"].strip(),
+                name=same[0]["Truckstop Name"],
+                address=same[0]["Address"],
+                city=same[0]["City"],
+                state=same[0]["State"],
                 # The file lists 487 stations several times with different prices and no date.
                 # The median is a price from the file that one odd row cannot move.
                 price=median_low(float(row["Retail Price"]) for row in same),

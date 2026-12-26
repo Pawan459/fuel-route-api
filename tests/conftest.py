@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from django.core.cache import caches
 
 from trips import places as place_search
 from trips import planner, routing
@@ -43,9 +44,11 @@ def straight_road(start, finish):
 @pytest.fixture(autouse=True)
 def clean_caches(settings):
     settings.CACHES = {
-        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+        name: {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": name}
+        for name in ("default", "replies")
     }
-    routing.cache.clear()
+    for cache in caches.all():
+        cache.clear()
     planner.all_stations.cache_clear()
     place_search._resolve.cache_clear()
 
@@ -73,6 +76,7 @@ def places(db):
         ("Boston", "Suffolk", "MA", 42.36, -71.06, 666_442),
         ("Boston", "Thomas", "GA", 30.79, -83.79, 1_520),
         ("Boston", "Wayne", "IN", 39.74, -84.85, 246),
+        ("Maine", "Marathon", "WI", 44.9, -89.6, 0),
         ("Tenfold", "", "OH", 40.0, -83.0, 50_000),
         ("Tenfold", "", "KY", 37.0, -85.0, 5_000),
         ("Almost", "", "OH", 40.0, -83.0, 49_999),

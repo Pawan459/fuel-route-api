@@ -10,11 +10,13 @@ from django.conf import settings
 from .errors import PlaceError
 from .geo import in_usa
 from .models import Place
-from .names import name_key, state_code
+from .names import NICKNAMES, name_key, state_code
 
 NUMBER = r"[-+]?\d+(?:\.\d+)?"
 COORDINATES = re.compile(rf"\s*({NUMBER})\s*,\s*({NUMBER})\s*")
-COUNTRY = re.compile(r"[\s,]+(usa|us|u\.s\.a?\.?|united states(?: of america)?)\s*$", re.I)
+COUNTRY_OR_ZIP = re.compile(
+    r"([\s,]+(usa|us|u\.s\.a?\.?|united states( of america)?|\d{5}(-\d{4})?))+$", re.I
+)
 GENERIC_ENDING = re.compile(r"\s+(city|township|national park)$", re.I)
 HELP = "Use 'City, ST' (for example 'Dallas, TX') or 'latitude,longitude'."
 
@@ -31,7 +33,8 @@ class Location:
 def find_places(name: str, state: str | None) -> list[Place]:
     """Places with this name. Real towns win over neighbourhoods and hamlets of the same name."""
     for candidate in (name, GENERIC_ENDING.sub("", name)):
-        found = Place.objects.filter(key=name_key(candidate))
+        key = name_key(candidate)
+        found = Place.objects.filter(key=NICKNAMES.get(key, key))
         if state:
             found = found.filter(state=state)
         places = list(found.order_by("-official", "-population", "state", "county"))
@@ -76,10 +79,13 @@ def _resolve(text: str) -> Location:
             raise PlaceError(f"{lat},{lon} is not inside the USA.", "outside_usa")
         return Location(f"{lat},{lon}", lat, lon)
 
-    text = COUNTRY.sub("", text.strip())
+    text = COUNTRY_OR_ZIP.sub("", text.strip(" ,"))
     name, state = split_state(text)
     # 'Fort Washington' looks like a town called Fort in Washington state; then try it whole.
     places = find_places(name, state) or ([] if "," in text else find_places(text, None))
+    # New York and Washington mean the city. Maine is not the hamlet of that name in Wisconsin.
+    if state_code(text) and not (places and places[0].population > 500_000):
+        raise PlaceError(f"'{text}' is a state. Name a city in it. {HELP}", "place_not_found")
     if not places:
         raise PlaceError(f"No US place called '{text}' was found. {HELP}", "place_not_found")
     place, others = places[0], places[1:]
@@ -88,7 +94,7 @@ def _resolve(text: str) -> Location:
     if place.population < max(settings.DOMINANT_RATIO * others[0].population, 1):
         raise PlaceError(
             f"'{text}' matches {len(places)} places, and none is far larger than the rest. "
-            "Add the state, or use coordinates.",
+            "Add the state, or use the coordinates of one of the options.",
             "ambiguous_place",
             options=[option(p) for p in places],
         )

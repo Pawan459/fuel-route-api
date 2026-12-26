@@ -20,6 +20,14 @@ STATES = {
 # fmt: on
 STATE_CODES = set(STATES.values())
 WORDS = {"st": "saint", "ste": "sainte", "mt": "mount", "ft": "fort"}
+NICKNAMES = {
+    "nyc": "newyork",
+    "la": "losangeles",
+    "sf": "sanfrancisco",
+    "dc": "washington",
+    "vegas": "lasvegas",
+    "philly": "philadelphia",
+}
 
 
 def name_key(name: str) -> str:

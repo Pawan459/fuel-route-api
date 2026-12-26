@@ -110,6 +110,12 @@ def test_equal_prices_do_not_add_a_stop():
     assert plan([(100, 3.0), (300, 3.0), (450, 3.0)], 900) == [(450, 40)]
 
 
+def test_equal_totals_with_a_stop_cost_take_the_fewest_stops():
+    # One stop at $3 costs as much as two stops at $2 and $3, with the $1 for the second.
+    stations = [Station(0, 2), Station(2, 3), Station(5, 3)]
+    assert len(plan_fuel(stations, 6, start_miles=4, range_miles=5, mpg=1, stop_cost=1)) == 1
+
+
 def test_same_mile_uses_the_cheaper_price():
     assert plan([(300, 3.5), (300, 3.0), (300, 3.2)], 600) == [(300, 10)]
 

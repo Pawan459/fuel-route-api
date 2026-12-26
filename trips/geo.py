@@ -58,63 +58,31 @@ def nearest(vectors: np.ndarray, line: np.ndarray) -> tuple[np.ndarray, np.ndarr
 def within(vectors: np.ndarray, line: np.ndarray, step_miles: float, corridor: float):
     """Points within `corridor` miles of an evenly spaced line: (row, vertex index, distance).
 
-    Both arrays are unit vectors. The line is cut into about 100 chunks. A point is compared with
-    one vertex of every chunk first, then with all the vertices of the chunks near it. That cannot
-    lose a match: no vertex is farther from the first one of its chunk than the chunk is long.
+    Every 20th vertex is enough to rule out the points that are far away. The rest are compared
+    with the whole line.
     """
-    size = len(line) // 100 + 1
-    reach = corridor + size * step_miles
-    near = vectors @ line[::size].T >= np.cos(reach / EARTH_RADIUS_MILES)
-    rows, chunks = np.divmod(np.flatnonzero(near), near.shape[1])  # np.nonzero is slower
-    if not len(rows):
-        return rows, rows, np.empty(0)
-    vertices = (chunks[:, None] * size + np.arange(size)).clip(max=len(line) - 1)
-    closeness = np.einsum("ik,ijk->ij", vectors[rows], line[vertices])
-    pairs, best = np.arange(len(rows)), np.argmax(closeness, axis=1)
-    vertex, closeness = vertices[pairs, best], closeness[pairs, best]
-
-    # A point can be near several chunks: put its closest vertex first and keep only that one.
-    order = np.lexsort((vertex, -closeness, rows))
-    rows, first = np.unique(rows[order], return_index=True)
-    vertex = vertex[order][first]
-    distance = chord_to_miles(np.linalg.norm(vectors[rows] - line[vertex], axis=1))
+    reach = np.cos((corridor + 20 * step_miles) / EARTH_RADIUS_MILES)
+    rows = np.flatnonzero((vectors @ line[::20].T).max(axis=1) >= reach)
+    vertex, distance = nearest(vectors[rows], line)
     keep = distance <= corridor
     return rows[keep], vertex[keep], distance[keep]
 
 
 def simplify(points: np.ndarray, tolerance_miles: float) -> np.ndarray:
-    """Douglas-Peucker: drop the vertices that change the drawn line by less than the tolerance.
+    """Drop vertices that hardly change the drawn line: in every round, up to every second one.
 
-    Every round splits all open pieces of the line at once, instead of one piece at a time.
+    Going a -> b -> c instead of a -> c, b is at most sqrt(|abc|^2 - |ac|^2) / 2 off the line a-c.
+    The small errors of several rounds can add up, so choose a tolerance below what may be seen.
     """
-    flat = points * (np.array([1.0, np.cos(np.radians(points[:, 0].mean()))]) * 69.0)
-    keep = np.zeros(len(points), dtype=bool)
-    keep[[0, -1]] = True
-    first, last = np.array([0]), np.array([len(points) - 1])
-    while (long := last - first > 1).any():
-        first, last = first[long], last[long]
-        inside = last - first - 1  # how many vertices lie between the two ends of each piece
-        starts = np.cumsum(inside) - inside
-        piece = np.repeat(np.arange(len(inside)), inside)
-        vertex = np.arange(len(piece)) + (first + 1 - starts)[piece]
-
-        chord = flat[last] - flat[first]
-        length = np.hypot(*chord.T)
-        loop = length == 0  # it ends where it starts, so there is no chord to measure from
-        chord[~loop] /= length[~loop, None]
-        x, y = (flat[vertex] - flat[first][piece]).T
-        distance = np.abs(x * chord[piece, 1] - y * chord[piece, 0])
-        if loop.any():
-            distance = np.where(loop[piece], np.hypot(x, y), distance)
-
-        worst = np.maximum.reduceat(distance, starts)
-        candidates = np.flatnonzero(distance == worst[piece])
-        middle = vertex[candidates[np.searchsorted(candidates, starts)]]
-        split = worst > tolerance_miles
-        first, middle, last = first[split], middle[split], last[split]
-        keep[middle] = True
-        first, last = np.concatenate((first, middle)), np.concatenate((middle, last))
-    return points[keep]
+    limit = (2 * tolerance_miles / EARTH_RADIUS_MILES) ** 2
+    line = unit_vectors(points)
+    for _ in range(12):
+        a, b, c = line[:-2:2], line[1:-1:2], line[2::2]
+        detour = np.linalg.norm(b - a, axis=1) + np.linalg.norm(c - b, axis=1)
+        keep = np.ones(len(line), dtype=bool)
+        keep[1:-1:2] = detour**2 - np.linalg.norm(c - a, axis=1) ** 2 > limit
+        points, line = points[keep], line[keep]
+    return points
 
 
 @lru_cache(maxsize=1)

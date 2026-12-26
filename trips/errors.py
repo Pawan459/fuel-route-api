@@ -44,15 +44,14 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | Non
     response = drf_exception_handler(exc, context)
     if response is None:
         return None
-    if isinstance(exc, TripError):
-        body = {"code": exc.code, "message": str(exc.detail), **exc.extra}
-    elif isinstance(exc, ValidationError):
+    if isinstance(exc, ValidationError):
         body = {
             "code": "invalid_input",
             "message": "Check the query parameters.",
             "fields": exc.detail,
         }
     else:
-        body = {"code": "error", "message": str(getattr(exc, "detail", exc))}
+        detail = response.data["detail"]
+        body = {"code": detail.code, "message": detail, **getattr(exc, "extra", {})}
     response.data = {"error": body}
     return response

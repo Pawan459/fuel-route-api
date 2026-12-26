@@ -18,6 +18,7 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").sp
 INSTALLED_APPS = ["rest_framework", "trips"]
 
 MIDDLEWARE = [
+    "django.middleware.cache.CacheMiddleware",  # first, so a repeated question skips all the rest
     "django.middleware.security.SecurityMiddleware",
     "config.middleware.QuickGzipMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -39,7 +40,6 @@ DATABASES = {
         "CONN_MAX_AGE": None,  # keep the connection open between requests
     }
 }
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Routes are cached on disk, so they survive a restart and are shared by all workers.
 CACHES = {
@@ -48,20 +48,27 @@ CACHES = {
         "LOCATION": BASE_DIR / ".cache",
         "TIMEOUT": 7 * 24 * 60 * 60,
         "OPTIONS": {"MAX_ENTRIES": 1000},
-    }
+    },
+    # Finished replies, already compressed, in the memory of each worker.
+    "replies": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "replies",
+        "OPTIONS": {"MAX_ENTRIES": 500},
+    },
 }
+CACHE_MIDDLEWARE_ALIAS = "replies"
+CACHE_MIDDLEWARE_SECONDS = 0  # keep only a reply that sets its own max-age: see RouteView
+REPLY_SECONDS = 60 * 60
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["trips.renderers.JSONRenderer"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
-    "DEFAULT_PERMISSION_CLASSES": [],
+    "URL_FORMAT_OVERRIDE": None,  # there is only JSON, so ?format= means nothing
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "trips.errors.exception_handler",
 }
 
-LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
-USE_TZ = True
 
 # --- Trip planning ---------------------------------------------------------
 

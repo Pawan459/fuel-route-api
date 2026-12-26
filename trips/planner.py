@@ -3,6 +3,7 @@
 import time
 from dataclasses import asdict
 from functools import lru_cache
+from math import ceil
 from statistics import median
 from typing import Any
 
@@ -10,7 +11,7 @@ import numpy as np
 from django.conf import settings
 
 from .errors import NoPlanError, NoStationsError, PlaceError
-from .fuel import FuelGapError, Purchase, Station, plan_fuel
+from .fuel import FuelGapError, Station, plan_fuel
 from .geo import chord_to_miles, unit_vectors, within
 from .models import FuelStation
 from .places import Location, resolve
@@ -49,46 +50,13 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
     origin, destination = resolve(start, "start"), resolve(finish, "finish")
     if (origin.lat, origin.lon) == (destination.lat, destination.lon):
         raise PlaceError("The start and the finish are the same place.", "same_place")
-
     route, network_seconds = get_route((origin.lat, origin.lon), (destination.lat, destination.lon))
-    candidates = stations_on_route(route)
+    stations = stations_on_route(route)
+    stops = choose_stops(stations, route.miles, start_gallons, stop_cost)
+    lowest = choose_stops(stations, route.miles, start_gallons, 0) if stop_cost else stops
 
-    def solve(cost_per_stop: float) -> list[Purchase]:
-        return plan_fuel(
-            candidates,
-            route.miles,
-            start_miles=start_gallons * settings.MILES_PER_GALLON,
-            range_miles=settings.VEHICLE_RANGE_MILES,
-            mpg=settings.MILES_PER_GALLON,
-            stop_cost=cost_per_stop,
-        )
-
-    try:
-        purchases = solve(stop_cost)
-        cheapest = solve(0) if stop_cost else purchases
-    except FuelGapError as gap:
-        last = max((s.mile for s in candidates if s.mile <= gap.mile), default=0)
-        raise NoPlanError(
-            f"The tank runs dry at mile {gap.mile:.0f}. The price file has no station on this "
-            f"route between mile {last:.0f} and mile {gap.next_mile:.0f}.",
-            "fuel_gap",
-            runs_dry_at_mile=round(gap.mile, 1),
-            gap_miles=[round(last, 1), round(gap.next_mile, 1)],
-        ) from gap
-
-    stops = describe_stops(purchases, start_gallons)
-    lowest = describe_stops(cheapest, start_gallons)
-    # The fuel in the tank at the start is not bought on the trip, so it is not in total_cost.
-    # Its worth is shown beside it, at the median price of the stations this trip can use.
+    starting_fuel = value_of_starting_fuel(stations, route.miles, start_gallons)
     gallons_burned = route.miles / settings.MILES_PER_GALLON
-    from_tank = round(min(start_gallons, gallons_burned), 3)
-    typical_price = round(median(s.price for s in candidates or all_stations()[0]), 3)
-    starting_fuel: dict[str, Any] = {
-        "gallons_used": from_tank,
-        "price_assumed": typical_price,
-        "price_is_median_of": "the stations on this route" if candidates else "all US stations",
-        "worth": round(from_tank * typical_price, 2),
-    }
     total_ms = (time.perf_counter() - began) * 1000
     return {
         "summary": summarise(stops, gallons_burned, start_gallons, starting_fuel),
@@ -103,7 +71,6 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
             "start_gallons": start_gallons,
             "starting_fuel": starting_fuel,
             "total_cost_with_starting_fuel": round(total_cost(stops) + starting_fuel["worth"], 2),
-            "stop_cost_used": stop_cost,
             "lowest_possible": {"total_cost": total_cost(lowest), "stops": len(lowest)},
         },
         "fuel_stops": stops,
@@ -113,15 +80,39 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
             "routing_calls": int(network_seconds > 0),
             "routing_ms": round(network_seconds * 1000, 1),
             "compute_ms": round(total_ms - network_seconds * 1000, 1),
-            "stations_considered": len(candidates),
+            "stations_considered": len(stations),
             "attribution": "Route: OSRM. Map data: © OpenStreetMap contributors (ODbL).",
         },
     }
 
 
-def describe_stops(purchases: list[Purchase], start_gallons: float) -> list[dict[str, Any]]:
-    stops: list[dict[str, Any]] = []
+def choose_stops(
+    stations: list[Station], trip_miles: float, start_gallons: float, stop_cost: float
+) -> list[dict[str, Any]]:
+    """The fuel plan as the response shows it, or NoPlanError if the tank would run dry."""
     mpg = settings.MILES_PER_GALLON
+    try:
+        purchases = plan_fuel(
+            stations,
+            trip_miles,
+            start_miles=start_gallons * mpg,
+            range_miles=settings.VEHICLE_RANGE_MILES,
+            mpg=mpg,
+            stop_cost=stop_cost,
+        )
+    except FuelGapError as gap:
+        last = max((s.mile for s in stations if s.mile <= gap.mile), default=0)
+        needed = ceil(gap.next_mile / mpg)
+        hint = f" Start with {needed} gallons or more." if needed <= settings.TANK_GALLONS else ""
+        raise NoPlanError(
+            f"The tank runs dry at mile {gap.mile:.0f}. The price file has no station on this "
+            f"route between mile {last:.0f} and mile {gap.next_mile:.0f}.{hint}",
+            "fuel_gap",
+            runs_dry_at_mile=round(gap.mile, 1),
+            gap_miles=[round(last, 1), round(gap.next_mile, 1)],
+        ) from gap
+
+    stops: list[dict[str, Any]] = []
     previous_mile, range_left = 0.0, start_gallons * mpg
     for number, purchase in enumerate(purchases, start=1):
         station, offset = purchase.station.info
@@ -143,13 +134,30 @@ def describe_stops(purchases: list[Purchase], start_gallons: float) -> list[dict
                 "cost": round(gallons * station.price, 2),
                 "mile": round(mile, 1),
                 "leg_miles": round(mile - previous_mile, 1),
-                "range_left_on_arrival": abs(round(range_left, 1)),
+                "range_left_on_arrival": abs(round(range_left, 1)),  # abs: -0.0 becomes 0.0
                 "miles_from_route": round(offset, 1),
             }
         )
         range_left += purchase.gallons * mpg
         previous_mile = mile
     return stops
+
+
+def value_of_starting_fuel(
+    stations: list[Station], trip_miles: float, start_gallons: float
+) -> dict[str, Any]:
+    """The fuel in the tank at the start is not bought on the trip, so it is not in total_cost.
+
+    Its worth is shown beside it, at the median price of the stations this trip can use.
+    """
+    used = round(min(start_gallons, trip_miles / settings.MILES_PER_GALLON), 3)
+    price = round(median(s.price for s in stations or all_stations()[0]), 3)
+    return {
+        "gallons_used": used,
+        "price_assumed": price,
+        "price_is_median_of": "the stations on this route" if stations else "all US stations",
+        "worth": round(used * price, 2),
+    }
 
 
 def total_cost(stops: list[dict[str, Any]]) -> float:
@@ -197,18 +205,6 @@ def geojson(
             feature("route", "LineString", route.line),
             feature("start", "Point", [start.lon, start.lat], label=start.label),
             feature("finish", "Point", [finish.lon, finish.lat], label=finish.label),
-            *(
-                feature(
-                    "fuel_stop",
-                    "Point",
-                    [stop["lon"], stop["lat"]],
-                    number=stop["number"],
-                    name=stop["name"],
-                    price_per_gallon=stop["price_per_gallon"],
-                    gallons=stop["gallons"],
-                    cost=stop["cost"],
-                )
-                for stop in stops
-            ),
+            *(feature("fuel_stop", "Point", [s["lon"], s["lat"]], **s) for s in stops),
         ],
     }

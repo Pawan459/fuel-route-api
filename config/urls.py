@@ -1,8 +1,9 @@
 from django.urls import path
+from django.views.generic import TemplateView
 
-from trips.views import RouteView, map_page
+from trips.views import RouteView
 
 urlpatterns = [
-    path("", map_page, name="map"),
+    path("", TemplateView.as_view(template_name="map.html"), name="map"),
     path("api/route/", RouteView.as_view(), name="route"),
 ]

@@ -4,7 +4,7 @@ from django.db import models
 class Place(models.Model):
     """A US city, town or community. Used to find the start, the finish and the stations."""
 
-    key = models.CharField(max_length=100)  # the name reduced by places.name_key()
+    key = models.CharField(max_length=100)  # the name reduced by names.name_key()
     name = models.CharField(max_length=100)
     county = models.CharField(max_length=60)
     state = models.CharField(max_length=2)

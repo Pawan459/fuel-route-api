@@ -58,6 +58,30 @@ def test_one_routing_call_then_none(client, stations, osrm):
     assert [first["meta"]["routing_calls"], second["meta"]["routing_calls"]] == [1, 0]
 
 
+def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, monkeypatch):
+    def ask(encoding="gzip", **params):
+        params = {"start": "Westtown, CO", "finish": "Easttown, KS", **params}
+        return client.get("/api/route/", params, headers={"accept-encoding": encoding})
+
+    first, second = ask(), ask()
+    assert "Age" not in first and "Age" not in second
+    monkeypatch.setattr("trips.views.plan_trip", None)  # planning again would fail
+    third = ask()
+    assert third.content == second.content  # compressed once
+    assert third["Content-Encoding"] == "gzip"
+    assert third["Age"] == "0"
+    for other in ({"start_gallons": 20}, {"encoding": "identity"}):
+        with pytest.raises(TypeError):  # another question, or another form of the reply
+            ask(**other)
+
+
+def test_errors_are_not_kept(client, stations, osrm):
+    for _ in range(3):
+        response = get(client, start="Westtown, CO", finish="Springfield")
+        assert response.status_code == 400
+        assert "Age" not in response
+
+
 def test_short_trip_buys_nothing(client, stations, osrm):
     body = get(client, start="Westtown, CO", finish="Easttown, KS").json()
     assert body["fuel_stops"] == []
@@ -109,6 +133,8 @@ def test_fuel_gap_is_explained(client, stations, osrm):
     assert error["code"] == "fuel_gap"
     assert error["runs_dry_at_mile"] == 10
     assert error["gap_miles"] == [0, pytest.approx(53.7, abs=0.3)]
+    assert "Start with 6 gallons or more." in error["message"]
+    assert get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=6).json()["fuel"]
 
 
 @pytest.mark.parametrize(
@@ -139,6 +165,11 @@ def test_bad_input_never_reaches_the_routing_server(client, stations, osrm, para
     assert osrm == []
 
 
+def test_every_error_has_the_same_shape(client):
+    assert client.post("/api/route/").json()["error"]["code"] == "method_not_allowed"
+    assert client.get("/api/route/?format=xml").json()["error"]["code"] == "invalid_input"
+
+
 def test_no_stations_loaded(client, osrm):
     response = get(client, start="Westtown, CO", finish="Easttown, KS")
     assert response.status_code == 503
@@ -166,6 +197,7 @@ def raise_connection(request):
         (lambda r: httpx.Response(200, text="<html>"), 502, "routing_unavailable"),
         (lambda r: httpx.Response(429, json={"message": "slow down"}), 502, "routing_unavailable"),
         (lambda r: httpx.Response(200, json=["?"]), 502, "routing_unavailable"),
+        (lambda r: httpx.Response(200, json={"code": "Ok"}), 502, "routing_unavailable"),
         (lambda r: httpx.Response(400, json={"code": "NoRoute"}), 422, "no_route"),
         (
             lambda r: httpx.Response(

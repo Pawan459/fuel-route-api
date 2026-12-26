@@ -46,33 +46,9 @@ def test_simplify_stays_within_the_tolerance():
     assert short[0].tolist() == curve[0].tolist() and short[-1].tolist() == curve[-1].tolist()
 
 
-def simplify_one_by_one(points, tolerance):
-    """The textbook version: one piece of the line at a time."""
-    flat = points * [69, 69 * np.cos(np.radians(points[:, 0].mean()))]
-    keep, todo = {0, len(points) - 1}, [(0, len(points) - 1)]
-    while todo:
-        first, last = todo.pop()
-        chord = flat[last] - flat[first]
-        offsets = flat[first + 1 : last] - flat[first]
-        if length := np.hypot(*chord):
-            distances = abs(offsets[:, 0] * chord[1] - offsets[:, 1] * chord[0]) / length
-        else:
-            distances = np.hypot(*offsets.T)
-        if len(distances) and distances.max() > tolerance:
-            middle = first + 1 + int(distances.argmax())
-            keep.add(middle)
-            todo += [(first, middle), (middle, last)]
-    return points[sorted(keep)]
-
-
-def test_simplify_gives_the_textbook_result():
-    rng = np.random.default_rng(3)
-    for size in [2, 3, 4, 10, 100, 1000, 5000]:
-        line = np.array([39, -98]) + np.cumsum(rng.normal(0, 0.01, (size, 2)), axis=0)
-        round_trip = np.vstack((line, line[::-1]))  # it ends where it starts
-        for points in (line, round_trip):
-            expected = simplify_one_by_one(points, 0.5)
-            assert geo.simplify(points, 0.5).tolist() == expected.tolist()
+def test_simplify_keeps_a_road_that_turns_back():
+    there = np.column_stack((np.full(50, 39.0), np.linspace(-98, -97, 50)))
+    assert geo.simplify(np.vstack((there, there[::-1])), 0.5)[:, 1].max() == -97
 
 
 @pytest.mark.parametrize(

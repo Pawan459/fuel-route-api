@@ -161,7 +161,7 @@ function summarise(plan) {
   $("#total").classList.toggle("words", !stops.length);
   $("#summary").textContent = `${miles} miles. ${plan.summary}`;
   $("#note").textContent = !stops.length
-    ? "To pay for every gallon, set “Gallons at start” to 0."
+    ? ""
     : best.stops > stops.length
       ? `The lowest possible price is ${money(best.total_cost)}, with ${best.stops} stops.`
       : "This is the lowest possible price on this route.";
