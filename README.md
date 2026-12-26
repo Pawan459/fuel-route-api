@@ -61,12 +61,12 @@ Errors have one shape, `{"error": {"code": "...", "message": "..."}}`:
 ## How it works
 
 ```mermaid
-flowchart LR
-    places["<b>places.py</b><br/>city names to<br/>coordinates, from<br/>a local table"]
-    routing["<b>routing.py</b><br/>the road, by one<br/>call to OSRM"]
-    stations["<b>stations.py</b><br/>the stations within<br/>5 miles of it"]
-    fuel["<b>fuel.py</b><br/>where to buy,<br/>and how much"]
-    places --> routing --> stations --> fuel
+flowchart TD
+    places["<b>places.py</b>: city names to coordinates, from a local table"]
+    routing["<b>routing.py</b>: the road, by one call to OSRM"]
+    stations["<b>stations.py</b>: the stations within 5 miles of it"]
+    fuel["<b>fuel.py</b>: where to buy, and how much"]
+    places -- new road --> routing --> stations --> fuel
     places -- "road saved before: no call" --> fuel
 ```
 
