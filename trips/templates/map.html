@@ -20,7 +20,7 @@
   button { font: inherit; cursor: pointer; }
   .go { width: 100%; padding: 10px; border: 0; border-radius: 6px; color: #fff;
         background: var(--accent); font-weight: 600; }
-  .go:disabled { opacity: .6; }
+  .go[aria-disabled=true] { opacity: .6; }
   :focus-visible { outline: 3px solid #7fb2e5; outline-offset: 1px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   #total { margin: 18px 0 2px; font-size: 30px; font-weight: 700; }
@@ -28,10 +28,12 @@
   #result p + p { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
   #chosen > div { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid var(--accent);
                   background: #f1f6fb; font-size: 14px; }
-  summary { margin-top: 4px; padding: 4px 0; color: var(--accent); cursor: pointer; }
+  summary, #whole { margin-top: 4px; padding: 4px 0; color: var(--accent); cursor: pointer; }
+  #whole { border: 0; background: none; font-size: 14px; }
   #error { margin: 16px 0 0; padding: 10px 12px; border-left: 3px solid var(--stop);
            background: #fdf1f0; }
   .options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .options:empty { display: none; }
   .options button { padding: 5px 9px; border: 1px solid #7a8696; border-radius: 6px;
                     background: #fff; color: var(--ink); }
   ol { list-style: none; margin: 14px 0 0; padding: 0; }
@@ -55,7 +57,8 @@
     #map { height: 55dvh; margin-top: 12px; }
     #summary { min-height: 87px; } /* room for the answer, so that the map does not jump */
     #note { min-height: 21px; }
-    #chosen, #stops { order: 1; }
+    #whole, #chosen, #stops { order: 1; }
+    #whole { align-self: flex-start; margin-top: 12px; }
     #stops { margin-block: 12px 16px; }
     li:first-child button { border-top: 0; }
   }
@@ -71,7 +74,7 @@
       <label>Gallons at start
         <input name="start_gallons" type="number" min="0" max="50" step="any" value="50"></label>
       <label>A stop must save ($)
-        <input name="stop_cost" type="number" min="0" step="any" value="5"></label>
+        <input name="stop_cost" type="number" min="0" max="1000" step="any" value="5"></label>
     </div>
     <button class="go">Plan trip</button>
   </form>
@@ -83,6 +86,7 @@
       <p id="note"></p>
     </div>
   </div>
+  <button id="whole" type="button" hidden>Show the whole route</button>
   <div id="chosen" aria-live="polite"></div>
   <ol id="stops"></ol>
 </aside>
@@ -93,9 +97,14 @@
 <script>
 const $ = (selector) => document.querySelector(selector);
 const form = $("#form");
+const button = $(".go");
+const title = document.title;
 const money = (value) => "$" + value.toFixed(2);
 
-const map = L.map("map").setView([39.5, -98.35], 4);
+if (!window.L) fail({ message: "The map (Leaflet, from unpkg.com) did not load. Reload the page." });
+const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const map = L.map("map", { zoomAnimation: animate, fadeAnimation: animate, inertia: animate })
+  .setView([39.5, -98.35], 4);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ' +
@@ -113,12 +122,12 @@ function element(tag, text, className = "") {
 }
 
 function pin([lon, lat], text, className, details) {
-  const icon = L.divIcon({
-    className: "", html: element("div", text, className), iconSize: [26, 26],
-  });
+  const html = element("div", text, className);
+  html.ariaHidden = true; // a screen reader then reads the title, not only "3"
+  const icon = L.divIcon({ className: "", html, iconSize: [26, 26] });
   const popup = document.createElement("div");
   popup.append(...details.map((line, i) => element(i ? "div" : "strong", line)));
-  return L.marker([lat, lon], { icon, title: details[0], alt: details[0] })
+  return L.marker([lat, lon], { icon, title: details[0] })
     .bindPopup(popup).addTo(drawing);
 }
 
@@ -150,6 +159,12 @@ function draw(plan) {
     item.append(row);
     $("#stops").append(item);
   }
+  $("#whole").hidden = !plan.fuel_stops.length;
+  showWholeRoute();
+}
+
+function showWholeRoute() {
+  map.closePopup();
   map.fitBounds(drawing.getBounds(), { padding: [30, 30] });
 }
 
@@ -170,22 +185,26 @@ function summarise(plan) {
     if (!plan[field].note) continue;
     const box = element("div", plan[field].note);
     const more = document.createElement("details");
-    more.append(element("summary", "Choose another"), choices(plan[field].alternatives, field));
+    const { alternatives, label } = plan[field];
+    more.append(element("summary", "Choose another"), choices(alternatives, field, label));
     box.append(more);
     $("#chosen").append(box);
   }
 }
 
-// Buttons that put another place of the same name into the form.
-function choices(places, field) {
+// Buttons that put another place of the same name into the form: "City, ST" if that is enough.
+function choices(places, field, used = "") {
   const list = element("div", "", "options");
+  const states = [used, ...places.map((place) => place.name)].map((name) => name.slice(-2));
   for (const place of places) {
-    const button = element("button", place.name + (place.county && ` (${place.county})`));
-    button.onclick = () => {
-      form.elements[field].value = place.coordinates;
+    const unique = states.filter((state) => state === place.name.slice(-2)).length === 1;
+    const choice = element("button", place.name + (place.county && ` (${place.county})`));
+    choice.onclick = () => {
+      form.elements[field].value = unique ? place.name : place.coordinates;
+      button.focus(); // the pressed one is about to go away
       form.requestSubmit();
     };
-    list.append(button);
+    list.append(choice);
   }
   return list;
 }
@@ -194,26 +213,42 @@ function fail(error) {
   $("#result").hidden = true;
   $("#error").hidden = false;
   $("#error span").textContent = error.fields
-    ? Object.entries(error.fields).map(([name, text]) => `${name}: ${text}`).join(" ")
+    ? Object.entries(error.fields)
+      .map(([name, text]) => `${form.elements[name].labels[0].innerText}: ${text}`).join(" ")
     : error.message;
   $("#error .options").replaceWith(choices(error.options || [], error.field));
 }
 
+let request = new AbortController();
+
+function clear() {
+  request.abort();
+  request = new AbortController();
+  document.title = title;
+  $("#error").hidden = $("#result").hidden = $("#whole").hidden = true;
+  $("#chosen").replaceChildren();
+  $("#stops").replaceChildren();
+  drawing.clearLayers();
+  setBusy(false);
+}
+
+// Not `disabled`, which would take the keyboard focus away.
+function setBusy(busy) {
+  button.ariaDisabled = busy;
+  button.textContent = busy ? "Planning…" : "Plan trip";
+}
+
 async function plan() {
-  const params = new URLSearchParams(new FormData(form));
-  const button = $(".go");
-  button.disabled = true;
-  button.textContent = "Planning…";
-  $("#error").hidden = true;
+  clear();
+  setBusy(true);
   $("#result").hidden = false;
   $("#total").textContent = "Planning…";
   $("#total").classList.add("words");
   $("#summary").textContent = $("#note").textContent = "";
-  $("#chosen").replaceChildren();
-  $("#stops").replaceChildren();
-  drawing.clearLayers();
+  const { signal } = request;
   try {
-    const response = await fetch("{% url 'route' %}?" + params);
+    const params = new URLSearchParams(new FormData(form));
+    const response = await fetch("{% url 'route' %}?" + params, { signal });
     const body = await response.json();
     if (response.ok) {
       summarise(body);
@@ -223,23 +258,33 @@ async function plan() {
       fail(body.error);
     }
   } catch {
+    if (signal.aborted) return; // another trip has taken its place
     fail({ message: "The server did not answer. Try again." });
-  } finally {
-    button.disabled = false;
-    button.textContent = "Plan trip";
   }
+  setBusy(false);
+}
+
+// The address holds the trip: /?start=Dallas, TX&finish=Denver, CO opens with the plan on the
+// map, and the back button returns to the trip before.
+function openAddress() {
+  form.reset();
+  for (const [name, value] of new URLSearchParams(location.search)) {
+    if (form.elements[name]) form.elements[name].value = value;
+  }
+  if (form.elements.start.value && form.elements.finish.value) plan();
+  else clear();
 }
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  history.replaceState(null, "", "?" + new URLSearchParams(new FormData(form)));
+  if (button.ariaDisabled === "true") return;
+  const query = "?" + new URLSearchParams(new FormData(form));
+  if (query !== location.search) history.pushState(null, "", query);
   plan();
 });
-
-// A link such as /?start=Dallas, TX&finish=Denver, CO opens with the plan on the map.
-const query = new URLSearchParams(location.search);
-for (const [name, value] of query) if (form.elements[name]) form.elements[name].value = value;
-if (query.get("start") && query.get("finish")) plan();
+$("#whole").onclick = showWholeRoute;
+window.addEventListener("popstate", openAddress);
+openAddress();
 </script>
 </body>
 </html>
