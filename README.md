@@ -52,7 +52,7 @@ after another, five long trips. An HTTP client is part of every figure.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     q([question]) --> nginx{{"nginx<br/>finished answers"}}
     nginx -- "0.17 ms" --> a([answer])
     nginx -- new question --> app{{"Django<br/>last 100 routes in memory"}}
