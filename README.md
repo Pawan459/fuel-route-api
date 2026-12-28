@@ -35,8 +35,8 @@ uv run pytest                # 108 tests
 
 | | |
 |---|---|
-| Same question again | **0.17 ms** (99% under 0.36 ms) |
-| New question about a saved route | **0.82 ms** (99% under 1.4 ms) |
+| Same question again | **0.14 ms** (99% under 0.46 ms) |
+| New question about a saved route | **0.62 ms** (86% under 1 ms, 99% under 1.8 ms) |
 | New route | **354 ms**, of which 345 ms is the wait for the free routing server |
 | Money saved against filling up when nearly empty | **$268, or 10%**, on five trips |
 | Stations located | 6,597 of 6,626 (99.6%) |
@@ -44,8 +44,9 @@ uv run pytest                # 108 tests
 
 ![Response times: first version and now](docs/speed.svg)
 
-Measured with `scripts/benchmark.py` against `docker compose` on a laptop (Apple M5 Pro, on battery), one request
-after another, five long trips. An HTTP client is part of every figure.
+Medians over HTTP against `docker compose` on a laptop (Apple M5 Pro), five long trips, one request after another, the
+two versions in turns. 60 blocks count, 6,000 new questions and 12,000 repeats a version: those with the laptop at least 70% idle before and after.
+`scripts/benchmark.py` measures your machine.
 
 ![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
 
@@ -64,9 +65,9 @@ after another, five long trips. An HTTP client is part of every figure.
 ```mermaid
 flowchart TD
     q([question]) --> nginx{{"nginx<br/>finished answers"}}
-    nginx -- "0.17 ms" --> a([answer])
+    nginx -- "0.14 ms" --> a([answer])
     nginx -- new question --> app{{"Django<br/>last 100 routes in memory"}}
-    app -- "0.82 ms" --> a
+    app -- "0.62 ms" --> a
     app -- "not in memory" --> redis[("Redis<br/>all saved routes")]
     redis -- "never seen" --> osrm["OSRM<br/>one call"]
 ```

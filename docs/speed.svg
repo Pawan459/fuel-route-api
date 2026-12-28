@@ -18,15 +18,15 @@
 <path d="M820.0 90V248" stroke="#e6e6e6" stroke-width="1"/>
 <text x="820.0" y="268.0" font-size="12" fill="#666666" text-anchor="middle">1,000 ms</text>
 <text x="196.0" y="122.0" font-size="13" fill="#191919" text-anchor="end">Same question again</text>
-<path d="M245.1 118H313.9" stroke="#c4c4c4" stroke-width="2"/><circle cx="313.9" cy="118" r="6" fill="#c4c4c4"/>
-<text x="325.9" y="122.0" font-size="13" fill="#666666">0.48</text>
-<circle cx="245.1" cy="118" r="7" fill="#257de0"/>
-<text x="232.1" y="122.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.17</text>
+<path d="M232.3 118H289.1" stroke="#c4c4c4" stroke-width="2"/><circle cx="289.1" cy="118" r="6" fill="#c4c4c4"/>
+<text x="301.1" y="122.0" font-size="13" fill="#666666">0.33</text>
+<circle cx="232.3" cy="118" r="7" fill="#257de0"/>
+<text x="219.3" y="122.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.14</text>
 <text x="196.0" y="170.0" font-size="13" fill="#191919" text-anchor="end">New question, saved route</text>
-<path d="M349.4 166H473.0" stroke="#c4c4c4" stroke-width="2"/><circle cx="473.0" cy="166" r="6" fill="#c4c4c4"/>
-<text x="485.0" y="170.0" font-size="13" fill="#666666">5.3</text>
-<circle cx="349.4" cy="166" r="7" fill="#257de0"/>
-<text x="336.4" y="170.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.82</text>
+<path d="M330.8 166H423.2" stroke="#c4c4c4" stroke-width="2"/><circle cx="423.2" cy="166" r="6" fill="#c4c4c4"/>
+<text x="435.2" y="170.0" font-size="13" fill="#666666">2.5</text>
+<circle cx="330.8" cy="166" r="7" fill="#257de0"/>
+<text x="317.8" y="170.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.62</text>
 <text x="196.0" y="218.0" font-size="13" fill="#191919" text-anchor="end">New route</text>
 <circle cx="751.2" cy="214" r="7" fill="#257de0"/>
 <text x="738.2" y="218.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">354</text>
