@@ -134,7 +134,7 @@ most 500 miles earlier. Each grey dot is a station, each blue line shows how far
 ### The live site
 
 ```mermaid
-flowchart LR
+flowchart TD
     v([visitor]) --> edge["Cloudflare Pages<br/>finished answers, near the visitor"]
     edge -- "only new questions" --> render["Render, Frankfurt<br/>the same Docker image"]
     render -- "only new routes, 30 ms" --> osrm["OSRM"]
