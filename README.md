@@ -26,7 +26,7 @@ uv sync                      # needs uv: https://docs.astral.sh/uv/
 uv run manage.py migrate
 uv run manage.py load_data   # about 10 seconds
 uv run manage.py runserver
-uv run pytest                # 106 tests
+uv run pytest                # 108 tests
 ```
 
 </details>
@@ -48,6 +48,16 @@ Measured with `scripts/benchmark.py` against `docker compose` on a laptop (Apple
 after another, five long trips. An HTTP client is part of every figure.
 
 ![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
+
+## The page
+
+![The page: the answer, the route with its 7 stops, and the drive mile by mile](docs/map.png)
+
+- **The drive, mile by mile:** press play, drag or use the arrow keys. Map, tank, prices and dollars move together.
+- **What if:** fuel at the start, what a stop must save, and miles to keep in the tank. The plan follows the slider.
+- **No waiting for the map:** the page draws the route on its own outline of the USA first (about 25 KB in all); the street map slides in
+  below it, and nothing is lost when it does not come.
+- Light and dark, a layout of its own for phones, keyboard and reduced motion.
 
 ## How it works
 
@@ -102,12 +112,14 @@ for before can take up to a minute there.
 | `start`, `finish` | required | `Dallas, TX`, `Dallas, Texas`, `Dallas`, or `32.78,-96.80` |
 | `start_gallons` | 50 | Fuel in the tank at the start, 0 to 50 |
 | `stop_cost` | 5 | A stop must save at least this many dollars. 0 gives the lowest possible price |
+| `reserve_miles` | 0 | Miles that always stay in the tank, 0 to 200 |
 
 ```json
 {
   "summary": "7 stops, $703.68 spent on fuel. ...",
   "distance_miles": 2793.9,
-  "fuel": {"total_cost": 703.68, "gallons_bought": 229.389, "lowest_possible": {"total_cost": 700.57, "stops": 14}},
+  "fuel": {"total_cost": 703.68, "gallons_bought": 229.389, "lowest_possible": {"total_cost": 700.57, "stops": 14},
+           "filling_up_when_nearly_empty": {"total_cost": 785.64, "stops": 5}},
   "fuel_stops": [{"number": 1, "name": "SHEETZ #639", "city": "Youngstown", "state": "OH", "price_per_gallon": 3.059,
                   "gallons": 35.284, "cost": 107.93, "mile": 390.6, "range_left_on_arrival": 109.4}],
   "map": {"type": "FeatureCollection", "features": ["the route, both ends and the stops as GeoJSON"]},
@@ -136,7 +148,7 @@ when the routing server fails.
 - The file has no station in California north of Coachella, so Seattle to San Diego returns `fuel_gap`.
 - The free OSRM server routes cars, not trucks, and allows one new route a second. For real traffic, run your own and
   set `OSRM_URL`.
-- A `stop_cost` other than 0 and 5 needs a search of its own: up to 1 ms more on a coast to coast trip.
+- A `stop_cost` other than 0 and 5, or a reserve, needs a search of its own: up to 1 ms more on a coast to coast trip.
 - After loading new prices, run `docker compose down -v`: saved answers last a week.
 
 Places: US Census and USGS (public domain), rebuilt by `scripts/build_data.py`. Routes: [OSRM public

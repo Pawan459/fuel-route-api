@@ -64,10 +64,6 @@ def by_rule(route: Route, choose: Callable[[list[Station]], Station]) -> list[Pu
     return plan
 
 
-def when_nearly_empty(reachable: list[Station]) -> Station:
-    return max(reachable, key=lambda s: (s.mile, -s.price))
-
-
 def cheapest_in_reach(reachable: list[Station]) -> Station:
     return min(reachable, key=lambda s: (s.price, -s.mile))
 
@@ -216,7 +212,7 @@ def main() -> None:
     for start, finish in TRIPS:
         route = route_of(start, finish)
         plans = [
-            by_rule(route, when_nearly_empty),
+            route.planner(0).habit(TANK) or [],
             by_rule(route, cheapest_in_reach),
             best(route, 5),
             best(route, 0),

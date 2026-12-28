@@ -2,19 +2,22 @@
 // week: in the data centre next to the visitor, and in one store (KV) for all data centres.
 // Only a question that is new goes on to Django, which sleeps on its free host when nobody asks.
 const WEEK = 7 * 24 * 60 * 60
-const VERSION = 'v2' // raise it when the page or the answers change: the kept ones are then forgotten
+const VERSION = 'v3' // raise it when the page or the answers change: the kept ones are then forgotten
 
 /** One name for one question: defaults filled in, order fixed. The page is the same for all trips. */
 function nameOf(url) {
   if (url.pathname === '/') return '/'
-  const { start = '', finish = '', start_gallons = 50, stop_cost = 5 } = Object.fromEntries(url.searchParams)
-  return JSON.stringify([start.trim(), finish.trim(), Number(start_gallons), Number(stop_cost)]).slice(0, 400)
+  const { start = '', finish = '', start_gallons = 50, stop_cost = 5, reserve_miles = 0 } = Object.fromEntries(url.searchParams)
+  return JSON.stringify([start.trim(), finish.trim(), Number(start_gallons), Number(stop_cost), Number(reserve_miles)]).slice(0, 400)
 }
 
+/** `body` is compressed already, so that Cloudflare does not do it again for each visitor. */
 function answer(body, type, from) {
   return new Response(body, {
+    encodeBody: 'manual',
     headers: {
       'Content-Type': type,
+      'Content-Encoding': 'gzip',
       'Cache-Control': 'public, max-age=300, s-maxage=' + WEEK,
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'X-Content-Type-Options': 'nosniff',
@@ -60,7 +63,8 @@ export default {
     const reply = await fetch(env.API + url.pathname + url.search)
     // The app says what may be kept: no errors, and no answer that says it made a routing call.
     if (!reply.ok || !reply.headers.get('Cache-Control')?.includes('s-maxage')) return reply
-    const [body, type] = [await reply.arrayBuffer(), reply.headers.get('Content-Type')]
+    const type = reply.headers.get('Content-Type')
+    const body = await new Response(reply.body.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
     ctx.waitUntil(caches.default.put(near, answer(body, type, 'HIT')))
     // 1,000 writes a day are free. One that is refused changes nothing for the visitor.
     ctx.waitUntil(env.ANSWERS.put(name, body, { expirationTtl: WEEK, metadata: { type } }).catch(() => {}))

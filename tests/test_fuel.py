@@ -128,3 +128,16 @@ def test_empty_tank_needs_a_station_at_the_start():
     assert plan([(0, 3.0)], 300, start=0) == [(0, 30)]
     with pytest.raises(FuelGapError):
         plan([(1, 3.0)], 300, start=0)
+
+
+def test_the_habit_drives_on_until_nearly_empty_and_never_runs_dry():
+    def habit(stations, trip, start=500):
+        planner = FuelPlanner([Station(*s) for s in stations], trip, range_miles=500, mpg=10)
+        plan = planner.habit(start)
+        return plan and [(p.station.mile, round(p.gallons, 6)) for p in plan]
+
+    assert habit([(400, 3.0), (480, 4.0), (900, 3.0)], 1200) == [(480, 48), (900, 22)]
+    assert habit([(100, 3.0)], 400) == []
+    assert habit([(0, 3.0), (300, 3.0)], 600, start=0) == [(0, 50), (300, 10)]
+    assert habit([(200, 3.0)], 1200) is None
+    assert habit([(200, 3.0)], 600, start=100) is None

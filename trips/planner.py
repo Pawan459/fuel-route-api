@@ -17,7 +17,7 @@ from .stations import all_stations
 
 
 def plan_trip(
-    start: str, finish: str, start_gallons: float, stop_cost: float
+    start: str, finish: str, start_gallons: float, stop_cost: float, reserve_miles: float
 ) -> tuple[dict[str, Any], Fragment]:
     """The answer, and the road that belongs in its map."""
     began = time.perf_counter()
@@ -26,8 +26,10 @@ def plan_trip(
     if (origin.lat, origin.lon) == (destination.lat, destination.lon):
         raise PlaceError("The start and the finish are the same place.", "same_place")
     route, network_seconds = get_route((origin.lat, origin.lon), (destination.lat, destination.lon))
-    stops = choose_stops(route, start_gallons, stop_cost)
-    strict = route.planner(0).plan(start_gallons * settings.MILES_PER_GALLON)
+    stops = choose_stops(route, start_gallons, stop_cost, reserve_miles)
+    usable_miles = max(0, start_gallons * settings.MILES_PER_GALLON - reserve_miles)
+    strict = route.planner(0, reserve_miles).plan(usable_miles)
+    habit = route.planner(0, reserve_miles).habit(usable_miles)
 
     starting_fuel = value_of_starting_fuel(route, start_gallons)
     gallons_burned = route.miles / settings.MILES_PER_GALLON
@@ -45,10 +47,8 @@ def plan_trip(
             "start_gallons": start_gallons,
             "starting_fuel": starting_fuel,
             "total_cost_with_starting_fuel": round(total_cost(stops) + starting_fuel["worth"], 2),
-            "lowest_possible": {
-                "total_cost": round(sum(bill(p)[1] for p in strict), 2),
-                "stops": len(strict),
-            },
+            "lowest_possible": compare(strict),
+            "filling_up_when_nearly_empty": habit and compare(habit),
         },
         "fuel_stops": stops,
         "last_leg_miles": round(route.miles - (stops[-1]["mile"] if stops else 0), 1),
@@ -64,14 +64,21 @@ def plan_trip(
     return answer, route.road
 
 
-def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[dict[str, Any]]:
+def compare(purchases: list[Purchase]) -> dict[str, Any]:
+    return {"total_cost": round(sum(bill(p)[1] for p in purchases), 2), "stops": len(purchases)}
+
+
+def choose_stops(
+    route: Route, start_gallons: float, stop_cost: float, reserve_miles: float
+) -> list[dict[str, Any]]:
     """The fuel plan as the response shows it, or NoPlanError if the tank would run dry."""
     mpg = settings.MILES_PER_GALLON
     try:
-        purchases = route.planner(stop_cost).plan(start_gallons * mpg)
+        usable_miles = max(0, start_gallons * mpg - reserve_miles)
+        purchases = route.planner(stop_cost, reserve_miles).plan(usable_miles)
     except FuelGapError as gap:
         last = max((s.mile for s in route.stations if s.mile <= gap.mile), default=0)
-        needed = ceil(gap.next_mile / mpg)
+        needed = ceil((gap.next_mile + reserve_miles) / mpg)
         hint = f" Needed to get there: {needed} gal." if needed <= settings.TANK_GALLONS else ""
         raise NoPlanError(
             f"The tank runs dry at mile {gap.mile:.0f}. The price file has no station on this "

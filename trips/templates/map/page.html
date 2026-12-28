@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <style>{% include "map/page.css" %}</style>
 </head>
-<body>
+<body class="first">
 <aside>
   <h1>Fuel stops along a route</h1>
 
@@ -35,6 +35,7 @@
     <div id="result">
       <p id="total">&nbsp;</p>
       <p id="facts">&nbsp;</p>
+      <p id="saves" hidden></p>
       <p id="wait" hidden></p>
       <p id="lowest" hidden><span></span> <button type="button"></button></p>
     </div>
@@ -44,13 +45,17 @@
   <fieldset class="whatif" form="form">
     <legend>What if? <span id="effect"></span></legend>
     <label for="gallons">Fuel at the start <output id="gallons-out"></output></label>
-    <input id="gallons" name="start_gallons" form="form" type="range" min="0" max="50" step="any" value="50">
+    <input id="gallons" name="start_gallons" form="form" type="range" min="0" max="50" step="1" value="50">
     <label for="saving">A stop must save <output id="saving-out"></output></label>
-    <input id="saving" name="stop_cost" form="form" type="range" min="0" max="50" step="any" value="5">
+    <input id="saving" name="stop_cost" form="form" type="range" min="0" max="50" step="1" value="5">
+    <label for="reserve">Keep in the tank <output id="reserve-out"></output></label>
+    <input id="reserve" name="reserve_miles" form="form" type="range" min="0" max="200" step="10" value="0">
   </fieldset>
 
   <section class="list">
     <h2 id="count" hidden></h2>
+    <a id="take" target="_blank" rel="noopener" hidden>Take the stops along in Google Maps</a>
+    <button id="spare" type="button" hidden>Arrive with 50 miles to spare</button>
     <ol id="stops"></ol>
     <p id="summary"></p>
   </section>
@@ -80,9 +85,12 @@
         <div><dt>Spent so far</dt><dd id="d-spent"></dd></div>
       </dl>
     </div>
+    <p class="key"><span><i class="k-dot"></i>price at a station</span> <span><i></i>fuel you burn</span> <span><i class="k-free"></i>fuel from the start</span></p>
     <div class="chart">
-      <svg id="chart" aria-hidden="true"></svg>
       <div id="head"></div>
+      <svg id="chart" aria-hidden="true"></svg>
+      <div id="knob"></div>
+      <div id="tip" hidden></div>
       <input id="scrub" type="range" min="0" step="1" value="0" aria-label="Drive along the route">
     </div>
   </section>

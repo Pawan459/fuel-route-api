@@ -62,6 +62,17 @@ def test_a_stop_that_saves_too_little_is_left_out(client, stations, osrm):
     assert body["fuel"]["lowest_possible"] == {"total_cost": cheapest["total_cost"], "stops": 2}
 
 
+def test_a_reserve_is_never_burnt(client, stations, osrm):
+    trip = {"start": "Westtown, CO", "finish": "Easttown, KS", "start_gallons": 20}
+    plain = get(client, **trip, stop_cost=0).json()
+    careful = get(client, **trip, stop_cost=0, reserve_miles=60).json()
+    assert min(stop["range_left_on_arrival"] for stop in careful["fuel_stops"]) >= 60
+    bought = careful["fuel"]["gallons_bought"] - plain["fuel"]["gallons_bought"]
+    assert bought == pytest.approx(6, abs=0.01)  # it is still in the tank at the finish
+    habit = plain["fuel"]["filling_up_when_nearly_empty"]
+    assert habit["total_cost"] >= plain["fuel"]["total_cost"]
+
+
 def test_map_is_geojson_with_route_ends_and_stops(client, stations, osrm):
     body = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=20).json()
     features = body["map"]["features"]

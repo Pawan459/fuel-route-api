@@ -139,6 +139,24 @@ class FuelPlanner:
                 self.ends[end] = self.best_end(number, here)[1]
             end = self.ends[end]
 
+    def habit(self, start_miles: float) -> list[Purchase] | None:
+        """What many drivers do: go on until the tank is nearly empty, then fill it up.
+
+        None if that runs dry. It is only there to compare the plan with.
+        """
+        mile, fuel = 0.0, start_miles
+        purchases: list[Purchase] = []
+        while mile + fuel < self.trip_miles:
+            last = bisect_right(self.miles, mile + fuel + EPSILON) - 1
+            if last < 0 or (purchases and self.miles[last] <= mile):
+                return None
+            fuel -= self.miles[last] - mile
+            mile = self.miles[last]
+            bought = min(self.range_miles, self.trip_miles - mile) - fuel  # at the end, only enough
+            purchases.append(Purchase(self.stations[last], bought / self.mpg))
+            fuel += bought
+        return purchases
+
     def gap(self, reach: float) -> FuelGapError:
         for mile in self.miles:
             if mile > reach:

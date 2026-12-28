@@ -1,6 +1,7 @@
 // The page draws the answer itself, on its own outline of the USA. The street map comes later and
 // slides in below the same pins, so a slow or missing map server holds nobody up.
 const $ = (selector) => document.querySelector(selector);
+const title = document.title;
 const form = $("#form");
 const fields = form.elements;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -81,6 +82,7 @@ function tankAt(mile) {
 let mile = 0;
 
 function driveTo(value) {
+  if (!drive) return;
   mile = Math.min(Math.max(value, 0), drive.miles);
   const { legs, plan } = drive;
   const leg = legs.find((l) => mile < l.to) || legs.at(-1);
@@ -93,7 +95,7 @@ function driveTo(value) {
   const scrub = $("#scrub");
   scrub.value = mile;
   scrub.ariaValueText = `Mile ${whole(mile)}, ${whole(tank)} miles in the tank, ${money(spent)} spent`;
-  $("#head").style.transform = `translateX(${chart.x(mile)}px)`;
+  $("#head").style.transform = $("#knob").style.transform = `translateX(${chart.x(mile)}px)`;
   truck.at = placeAt(mile);
   setPin(truck);
 }
@@ -102,6 +104,8 @@ function driveTo(value) {
 let playing = 0;
 
 function play() {
+  if (!drive) return;
+  closeStop();
   if (mile >= drive.miles - 1) driveTo(0);
   $("#play").ariaPressed = true;
   $("#play").ariaLabel = "Pause the drive";
@@ -133,7 +137,7 @@ function pause() {
 
 // ---------------------------------------------------------------- the chart
 
-const chart = { width: 0, x: () => 0 };
+const chart = { x: () => 0, dots: [] };
 
 /** Above: the price of every station by its mile, and the fuel that is burnt. Below: the tank. */
 function drawChart() {
@@ -181,17 +185,42 @@ function drawChart() {
   parts.push(svg("path", { class: "tank", d: shape }), svg("text", { x: 0, y: tankTop + 24 }, "Tank"));
 
   if (legs[0].to > 0) parts.push(svg("path", { class: "free", d: `M${left} ${bottom}H${chart.x(legs[0].to)}` }));
+  let numbered = -Infinity;
   for (const { to, stop } of legs.slice(1)) {
     const at = chart.x(stop.mile), up = y(stop.price_per_gallon);
+    const roomy = at - numbered > 20;
+    const half = roomy ? 9 : 4;
     parts.push(svg("path", { class: "fuel", d: `M${at} ${up}H${chart.x(to)}` }),
-      svg("rect", { x: at - 9, y: up - 9, width: 18, height: 18, rx: 5 }),
-      svg("text", { class: "n", x: at, y: up + 4 }, stop.number));
+      svg("rect", { x: at - half, y: up - half, width: 2 * half, height: 2 * half, rx: roomy ? 5 : 4 }));
+    if (!roomy) continue;
+    parts.push(svg("text", { class: "n", x: at, y: up + 4 }, stop.number));
+    numbered = at;
   }
+  chart.dots = prices.filter((p) => p[1] <= high).map(([m, p]) => ({ x: chart.x(m), y: y(p), mile: m, price: p }));
   box.replaceChildren(...parts);
   $("#scrub").style.left = left - 8 + "px";
   $("#scrub").style.width = right - left + 16 + "px";
   driveTo(mile);
 }
+
+/** The station under the mouse says its price. */
+$("#scrub").addEventListener("pointermove", (event) => {
+  const box = $("#chart").getBoundingClientRect(), tip = $("#tip");
+  const x = event.clientX - box.left, y = event.clientY - box.top;
+  let near = null, least = 14;
+  for (const dot of event.pointerType === "mouse" && !event.buttons ? chart.dots : []) {
+    const off = Math.hypot(dot.x - x, dot.y - y);
+    if (off < least) [near, least] = [dot, off];
+  }
+  tip.hidden = !near;
+  if (!near) return;
+  tip.textContent = `$${near.price.toFixed(3)} at mile ${whole(near.mile)}`;
+  const left = Math.min(near.x + 12, box.width - tip.offsetWidth), top = Math.max(near.y - 32, -10);
+  tip.style.transform = `translate(${left}px,${top}px)`;
+  tip.style.setProperty("--dot-x", `${near.x - left}px`);
+  tip.style.setProperty("--dot-y", `${near.y - top}px`);
+});
+$("#scrub").addEventListener("pointerleave", () => { $("#tip").hidden = true; });
 
 // ---------------------------------------------------------------- the map
 
@@ -200,7 +229,7 @@ const mercator = ([lon, lat]) => [
   (lon + 180) / 360 * WORLD,
   (0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)) * WORLD,
 ];
-const view = { scale: 1, x: 0, y: 0, project: null };
+const view = { scale: 1, x: 0, y: 0, stop: null };
 let street = null; // the street map, once it is there
 const pins = [];
 const truck = { node: element("div") };
@@ -221,7 +250,17 @@ function setPin(pin) {
   pin.node.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
 }
 
-const setPins = () => [...pins, truck].forEach(setPin);
+function setPins() {
+  const numbered = [];
+  for (const pin of pins) {
+    setPin(pin);
+    const [x, y] = project(pin.at);
+    const covers = numbered.some(([x2, y2]) => Math.hypot(x - x2, y - y2) < 27);
+    pin.node.classList.toggle("small", covers);
+    if (!covers) numbered.push([x, y]);
+  }
+  setPin(truck);
+}
 
 function bounds() {
   const line = drive ? drive.line : [[-124.5, 25], [-67, 49]];
@@ -243,8 +282,13 @@ function drawSketch() {
   const [x1, y1] = mercator([west, north]), [x2, y2] = mercator([east, south]);
   const room = 2 * padding();
   view.scale = Math.min((width - room) / (x2 - x1 || 1), (height - room) / (y2 - y1 || 1), 12);
-  view.x = width / 2 - (x1 + x2) / 2 * view.scale;
-  view.y = height / 2 - (y1 + y2) / 2 * view.scale;
+  let middle = [(x1 + x2) / 2, (y1 + y2) / 2];
+  if (view.stop) {
+    view.scale = Math.max(view.scale * 5, 4);
+    middle = mercator([view.stop.lon, view.stop.lat]);
+  }
+  view.x = width / 2 - middle[0] * view.scale;
+  view.y = height / 2 - middle[1] * view.scale;
   $("#sketch g").setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
   const path = drive
     ? "M" + drive.line.map((place) => mercator(place).map((v) => v.toFixed(1)).join(" ")).join("L")
@@ -253,6 +297,8 @@ function drawSketch() {
 }
 
 function showWhole(duration = 700) {
+  view.stop = null;
+  if (!street) { drawSketch(); setPins(); }
   street?.fitBounds(bounds(), { padding: padding(), maxZoom: 13, duration: calm.matches ? 0 : duration });
   $("#whole").hidden = true;
 }
@@ -261,6 +307,7 @@ function drawStreet() {
   if (!street?.getStyle()) return;
   const css = getComputedStyle(document.documentElement);
   const data = drive ? drive.plan.map.features[0] : { type: "FeatureCollection", features: [] };
+  if (dark.matches && !street.getSource("road")) lighten(street);
   const source = street.getSource("road");
   if (source) return source.setData(data);
   street.addSource("road", { type: "geojson", data });
@@ -270,6 +317,20 @@ function drawStreet() {
   for (const [id, color, width] of [["road-case", "--case", 9], ["road", "--go", 5]]) {
     const paint = { "line-color": css.getPropertyValue(color).trim(), "line-width": width };
     street.addLayer({ id, source: "road", type: "line", layout, paint }, label);
+  }
+}
+
+/** The dark map of the server is nearly black. Land, water, roads and names get our own steps. */
+function lighten(map) {
+  for (const { id, type } of map.getStyle().layers) {
+    const water = /water/.test(id);
+    if (type === "background") map.setPaintProperty(id, "background-color", "#20272b");
+    else if (type === "fill") map.setPaintProperty(id, "fill-color", water ? "#0f1315" : "#242c31");
+    else if (type === "line") map.setPaintProperty(id, "line-color", water ? "#0f1315" : "#465159");
+    else if (type === "symbol") {
+      map.setPaintProperty(id, "text-color", "#b9c5bf");
+      map.setPaintProperty(id, "text-halo-color", "#161b1e");
+    }
   }
 }
 
@@ -293,7 +354,9 @@ async function loadStreet() {
   map.on("style.load", () => { street = map; drawStreet(); });
   map.once("idle", () => {
     street = map;
-    showWhole(0);
+    $("#pins").classList.add("street");
+    if (view.stop) map.jumpTo({ center: [view.stop.lon, view.stop.lat], zoom: 10 });
+    else showWhole(0);
     setPins();
     $("#tiles").classList.add("on");
     $("#sketch").style.visibility = "hidden";
@@ -310,7 +373,7 @@ function drawPins() {
   const [, start, finish] = drive.plan.map.features;
   for (const [end, letter] of [[start, "A"], [finish, "B"]]) {
     const node = element("div", letter, "pin end-pin");
-    node.title = end.properties.label;
+    node.title = node.dataset.name = end.properties.label;
     pins.push({ node, at: end.geometry.coordinates });
   }
   for (const stop of drive.plan.fuel_stops) {
@@ -335,14 +398,21 @@ function select(number) {
   for (const node of document.querySelectorAll("[data-stop]")) node.ariaPressed = node.dataset.stop == number;
 }
 
+/** Back from one stop, or from a map that was moved, to the whole drive. */
+function closeStop() {
+  select(0);
+  document.querySelector(".more")?.remove();
+  if (view.stop || !$("#whole").hidden) showWhole();
+}
+
 /** A press on a stop, in the list or on the map: all three pictures go to it. */
 function openStop(stop, fromList = false) {
   pause();
   const row = document.querySelector(`.stop[data-stop="${stop.number}"]`);
   const again = row.nextElementSibling?.matches(".more");
-  select(again ? 0 : stop.number);
+  if (again) return closeStop();
   document.querySelector(".more")?.remove();
-  if (again) return showWhole();
+  select(stop.number);
   driveTo(stop.mile);
   const more = element("div", "", "more");
   more.append(element("div", `${stop.address}, ${stop.city}, ${stop.state}`),
@@ -357,8 +427,10 @@ function openStop(stop, fromList = false) {
   row.after(more);
   if (!fromList && !phone.matches) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   if (fromList && phone.matches) $("#map").scrollIntoView({ block: "start", behavior: calm.matches ? "auto" : "smooth" });
-  street?.flyTo({ center: [stop.lon, stop.lat], zoom: 10, duration: calm.matches ? 0 : 900 });
-  $("#whole").hidden = !street;
+  view.stop = stop;
+  if (street) street.flyTo({ center: [stop.lon, stop.lat], zoom: 10, duration: calm.matches ? 0 : 900 });
+  else { drawSketch(); setPins(); }
+  $("#whole").hidden = false;
 }
 
 function drawStops() {
@@ -374,6 +446,8 @@ function drawStops() {
     text.append(element("strong", stop.name),
       element("small", `${stop.city}, ${stop.state}, mile ${whole(stop.mile)}`),
       element("small", `${stop.gallons.toFixed(1)} gal at $${stop.price_per_gallon.toFixed(3)}`));
+    const left = stop.range_left_on_arrival;
+    if (left < 50) text.append(element("small", `Arrives with ${whole(left)} miles in the tank`, "low"));
     row.append(element("span", stop.number, "pin"), text, element("b", money(stop.cost)));
     row.onclick = () => openStop(stop, true);
     const item = document.createElement("li");
@@ -381,6 +455,18 @@ function drawStops() {
     return item;
   }));
   $("#summary").textContent = plan.summary;
+  $("#spare").hidden = !plan.fuel_stops.some((stop) => stop.range_left_on_arrival < 50);
+
+  // Google's address takes nine stops at most.
+  const some = plan.fuel_stops.slice(0, 9);
+  const at = (s) => `${s.name}, ${s.address}, ${s.city}, ${s.state}`;
+  $("#take").hidden = !some.length;
+  $("#take").textContent = some.length < plan.fuel_stops.length
+    ? "Take the first 9 stops along in Google Maps" : "Take the stops along in Google Maps";
+  $("#take").href = "https://www.google.com/maps/dir/?" + new URLSearchParams({
+    api: 1, origin: plan.start.label, destination: plan.finish.label, travelmode: "driving",
+    waypoints: some.map(at).join("|"),
+  });
 }
 
 // ---------------------------------------------------------------- the answer
@@ -410,8 +496,15 @@ function show(plan, sameRoad) {
   if (stops.length) count(fuel.total_cost);
   else { shown = 0; $("#total").textContent = "No stop needed"; }
   const hours = Math.floor(plan.driving_hours), minutes = Math.round((plan.driving_hours % 1) * 60);
-  $("#facts").textContent = `${stops.length ? "for fuel" : "$0 for fuel"}, ${whole(plan.distance_miles)} miles, ` +
-    `${hours ? hours + " h " : ""}${minutes} min of driving`;
+  const tank = fuel.start_gallons, full = tank === TANK_MILES / MPG;
+  const worth = `${full ? "The full tank" : `The ${+tank.toFixed(1)} gallons`} at the start`;
+  $("#facts").textContent = `${stops.length ? "of fuel on the way" : "$0 of fuel on the way"}, ` +
+    `${whole(plan.distance_miles)} miles, ${hours ? hours + " h " : ""}${minutes} min\n` +
+    (tank ? `${worth}, worth ${money(fuel.starting_fuel.worth)}, ${full ? "is" : "are"} not counted` : "Every gallon is counted");
+  const habit = fuel.filling_up_when_nearly_empty;
+  const saved = stops.length && habit ? habit.total_cost - fuel.total_cost : 0;
+  $("#saves").hidden = saved < 1;
+  $("#saves").textContent = `${money(saved)} less than filling up when nearly empty`;
 
   $("#effect").textContent = `${money(fuel.total_cost)}, ${stops.length === 1 ? "1 stop" : stops.length + " stops"}`;
   const best = fuel.lowest_possible, spare = best.stops - stops.length;
@@ -493,13 +586,36 @@ function examples() {
 
 for (const field of [fields.start, fields.finish]) field.onfocus = () => field.select();
 
-const NAMES = { start: "Start", finish: "Finish", start_gallons: "Fuel at the start", stop_cost: "A stop must save" };
+const NAMES = { start: "Start", finish: "Finish", start_gallons: "Fuel at the start", stop_cost: "A stop must save",
+  reserve_miles: "Keep in the tank" };
+
+/** An error in the words of somebody who wants to drive: what it is, and what helps. */
+function explain(error) {
+  const typed = error.field && fields[error.field].value;
+  if (error.code === "ambiguous_place") return [`Which ${typed}?`, `${error.options.length} places have that name.`];
+  if (error.code === "place_not_found") return [`"${typed}" was not found`, "Try the city and the state, like Dallas, TX."];
+  if (error.code === "outside_usa") return ["Only trips within the USA", error.message];
+  if (error.needed_gallons) {
+    return ["Not enough fuel at the start", `It takes ${error.needed_gallons} gallons to reach the first station.`];
+  }
+  if (error.gap_miles) {
+    const [from, to] = error.gap_miles;
+    return ["This trip cannot be driven on one tank", `The price list has no station for ${whole(to - from)} miles, ` +
+      `from mile ${whole(from)} to mile ${whole(to)}. A tank lasts ${TANK_MILES}.`];
+  }
+  if (error.fields) {
+    return ["Please check", Object.entries(error.fields).map(([name, text]) => `${NAMES[name] || name}: ${text}`).join(" ")];
+  }
+  return [error.message, ""];
+}
 
 /** Every error leads on: other places, enough fuel, or another try. */
 function fail(error) {
+  document.title = title;
+  view.stop = null;
   pause();
-  drive = null;
-  $("#result").hidden = $("#road").hidden = $("#count").hidden = $("#whole").hidden = true;
+  drive = asked = null;
+  $("#result").hidden = $("#road").hidden = $("#count").hidden = $("#whole").hidden = $("#take").hidden = $("#spare").hidden = true;
   $("#chosen").replaceChildren();
   $("#stops").replaceChildren();
   $("#pins").replaceChildren();
@@ -521,17 +637,20 @@ function fail(error) {
     options.append(again);
   }
   if (!options.children.length) options.append(...examples().slice(0, 3));
-  $("#error p").textContent = error.fields
-    ? Object.entries(error.fields).map(([name, text]) => `${NAMES[name] || name}: ${text}`).join(" ")
-    : error.message;
+  const [first, rest] = explain(error);
+  $("#error p").replaceChildren(element("strong", first), rest);
   $("#error .options").replaceWith(options);
   $("#error").hidden = false;
 }
 
 // ---------------------------------------------------------------- the question
 
+const sliders = [$("#gallons"), $("#saving"), $("#reserve")];
+for (const slider of sliders) slider.dataset.step = slider.step;
+
 let request = new AbortController();
-let asked = ""; // start and finish of the plan on the screen
+let asked = null; // the question that the plan on the screen answers
+let asking = ""; // the question that is on its way
 
 const question = () => new URLSearchParams([...new FormData(form)].map(([name, value]) => [name, value.trim()]));
 
@@ -541,20 +660,20 @@ function setBusy(busy) {
   $(".go").textContent = busy ? "Planning" : "Plan trip";
 }
 
-async function plan(autoplay = true) {
+async function plan() {
   request.abort();
   request = new AbortController();
   const { signal } = request;
   const query = question();
-  const road = `${query.get("start")}|${query.get("finish")}`;
-  const sameRoad = road === asked && drive;
+  const sameRoad = drive && asked?.get("start") === query.get("start") && asked.get("finish") === query.get("finish");
+  asking = String(query);
   if (!sameRoad) {
     pause();
     setBusy(true);
     $("#error").hidden = true;
     $("#result").hidden = false;
     $("#result").classList.add("busy");
-    $("#lowest").hidden = true;
+    $("#lowest").hidden = $("#saves").hidden = true;
     $("main").classList.add("busy"); // what it shows is the trip before
   }
   const slow = setTimeout(() => {
@@ -563,11 +682,11 @@ async function plan(autoplay = true) {
   }, 2500);
   let failed = null;
   try {
-    const response = await fetch(`${API}?${query}`, { signal });
+    const response = await fetch(`${API}?${query}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) });
     const body = await response.json();
     if (response.ok) {
       show(body, sameRoad);
-      asked = road;
+      asked = query;
     } else {
       failed = { ...body.error, again: response.status >= 500 };
     }
@@ -582,8 +701,16 @@ async function plan(autoplay = true) {
   $("#result").classList.remove("busy");
   $("main").classList.remove("busy");
   setBusy(false);
-  if (failed) { asked = ""; return fail(failed); }
-  if (autoplay && !sameRoad && !calm.matches) play();
+  asking = "";
+  if (failed && sameRoad) { // a slider went too far: the plan stays, dimmed, and the slider says why
+    $("main").classList.add("busy");
+    $("#effect").textContent = failed.needed_gallons
+      ? `Needs ${failed.needed_gallons} gal to reach a station` : explain(failed)[0];
+    return $("#effect").classList.add("no");
+  }
+  $("#effect").classList.remove("no");
+  if (failed) return fail(failed);
+  if (!sameRoad && !calm.matches) play();
 }
 
 function setTank(gallons) {
@@ -592,9 +719,10 @@ function setTank(gallons) {
 }
 
 function labels() {
-  const gallons = Number($("#gallons").value), saving = Number($("#saving").value);
+  const gallons = Number($("#gallons").value), saving = Number($("#saving").value), kept = Number($("#reserve").value);
   $("#gallons-out").textContent = `${+gallons.toFixed(1)} gal, ${whole(gallons * MPG)} miles`;
   $("#saving-out").textContent = saving ? "$" + +saving.toFixed(2) : "$0, price only";
+  $("#reserve-out").textContent = kept ? `${+kept.toFixed(1)} miles` : "nothing";
 }
 
 /** Reads a trip from the address. False if it holds none. */
@@ -602,6 +730,10 @@ function readAddress() {
   form.reset();
   const query = new URLSearchParams(location.search);
   $("#saving").max = Math.max(50, Number(query.get("stop_cost")) || 0);
+  for (const slider of sliders) { // an address may hold half a gallon, a finger may not
+    const value = Number(query.get(slider.name) ?? slider.defaultValue);
+    slider.step = value % slider.dataset.step ? "any" : slider.dataset.step;
+  }
   for (const [name, value] of query) if (fields[name]) fields[name].value = value;
   labels();
   return Boolean(fields.start.value && fields.finish.value);
@@ -611,7 +743,7 @@ function readAddress() {
 // back button returns to the trip before. Without a trip, an example shows what the page does.
 function openAddress() {
   if (!readAddress()) [fields.start.value, fields.finish.value] = EXAMPLES[0];
-  plan();
+  return plan();
 }
 
 function go(replace = false) {
@@ -622,7 +754,7 @@ function go(replace = false) {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  if ($(".go").ariaDisabled === "true") return;
+  if (asking === String(question())) return; // pressed twice
   document.activeElement?.blur?.(); // the keyboard of a phone covers the answer
   go();
 });
@@ -634,19 +766,23 @@ $("#swap").onclick = () => {
 
 // A slider plans again while it moves: the road is known, so an answer takes about a millisecond.
 let pending = 0;
-for (const slider of [$("#gallons"), $("#saving")]) {
+for (const slider of sliders) {
   slider.addEventListener("input", () => {
-    slider.value = Math.round(slider.value);
+    slider.step = slider.dataset.step;
     labels();
     clearTimeout(pending);
-    pending = setTimeout(() => go(true), 60);
+    pending = setTimeout(() => {
+      if (asked) for (const end of ["start", "finish"]) fields[end].value = asked.get(end); // not a half-typed city
+      go(true);
+    }, 60);
   });
 }
+$("#spare").onclick = () => { $("#reserve").value = 50; labels(); go(); };
 $("#lowest button").onclick = () => { $("#saving").value = 0; labels(); go(); };
 
 $("#play").onclick = () => (playing ? pause() : play());
-$("#scrub").addEventListener("input", (event) => { pause(); select(0); driveTo(Number(event.target.value)); });
-$("#whole").onclick = () => { select(0); document.querySelector(".more")?.remove(); showWhole(); };
+$("#scrub").addEventListener("input", (event) => { pause(); closeStop(); driveTo(Number(event.target.value)); });
+$("#whole").onclick = closeStop;
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
 
 $("#cities").append(...CITIES.map((city) => new Option("", city)));
@@ -655,6 +791,8 @@ $("#examples").append(...examples());
 new ResizeObserver(() => { drawSketch(); drawChart(); setPins(); }).observe($("#map"));
 new ResizeObserver(drawChart).observe($("#chart"));
 addEventListener("popstate", openAddress);
-openAddress();
-// First the answer, then the megabyte of the street map.
-(window.requestIdleCallback || setTimeout)(() => loadStreet().catch(() => {}), { timeout: 1500 });
+// First the answer, then the megabyte of the street map; on a line that counts its bytes, never.
+openAddress().then(() => {
+  document.body.classList.remove("first");
+  if (!navigator.connection?.saveData) loadStreet().catch(() => {});
+});

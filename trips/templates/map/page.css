@@ -65,19 +65,20 @@ svg { display: block; }
 }
 @keyframes busy { from { translate: -100%; } to { translate: 100%; } }
 
-.answer { margin-top: 22px; min-height: 134px; }
+.answer { margin-top: 22px; min-height: 182px; }
 #total { font-size: 46px; font-weight: 720; line-height: 1.05; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 #total.words { font-size: 28px; line-height: 48px; }
-#facts { margin-top: 4px; color: var(--muted); min-height: 22px; }
+#facts { margin-top: 4px; color: var(--muted); min-height: 44px; white-space: pre-line; }
 #result.busy #total, #result.busy #facts { color: transparent; border-radius: 8px; background: var(--card); }
 #wait { margin-top: 10px; }
-#lowest { margin-top: 8px; font-size: 14px; color: var(--muted); }
+#saves { margin-top: 8px; font-weight: 600; color: var(--go); }
+#lowest { margin-top: 2px; font-size: 14px; color: var(--muted); }
 #lowest button, .retry {
   padding: 6px 0; border: 0; background: none; color: var(--go); font-weight: 600; text-decoration: underline;
   text-underline-offset: 3px; text-decoration-thickness: 1px;
 }
 #error { padding: 14px 16px; border-radius: 12px; background: var(--bad-soft); }
-#error p::first-line { font-weight: 600; }
+#error strong { display: block; margin-bottom: 2px; font-weight: 650; }
 #chosen > div { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--card); font-size: 14px; }
 summary { padding: 6px 0; color: var(--go); font-weight: 600; cursor: pointer; }
 .options { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -92,11 +93,13 @@ summary { padding: 6px 0; color: var(--go); font-weight: 600; cursor: pointer; }
 .whatif { margin: 20px 0 0; padding: 14px 16px 10px; border: 0; border-radius: 12px; background: var(--card); min-width: 0; }
 .whatif legend { float: left; width: 100%; margin-bottom: 6px; padding: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 #effect { display: none; float: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+#effect.no { display: inline; color: var(--now); }
 .whatif label { clear: both; display: flex; justify-content: space-between; font-size: 14px; }
 .whatif output { font-weight: 650; font-variant-numeric: tabular-nums; }
 .whatif input { width: 100%; height: 36px; margin: 0; accent-color: var(--go); cursor: grab; }
 
 .list { margin-top: 24px; }
+.first .list { min-height: 620px; } /* room for the stops, so that nothing below them jumps */
 ol { list-style: none; margin: 0; padding: 0; }
 li + li { border-top: 1px solid var(--line); }
 .stop {
@@ -107,6 +110,9 @@ li + li { border-top: 1px solid var(--line); }
 .stop strong { display: block; font-weight: 600; }
 .stop small { display: block; font-size: 13px; color: var(--muted); }
 .stop[aria-pressed=true] { background: var(--go-soft); }
+.stop small.low { color: var(--now); font-weight: 600; }
+#spare { display: block; min-height: 44px; margin: 4px 0 8px; padding: 8px 16px; border: 1px solid var(--now); border-radius: 22px; background: none; color: var(--now); font-weight: 600; }
+#take { display: inline-block; margin: -4px 0 6px; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--go); text-underline-offset: 3px; }
 .more { padding: 0 0 12px 42px; font-size: 13px; color: var(--muted); }
 .more a { display: inline-block; padding: 6px 0; color: var(--go); font-weight: 600; }
 #summary { margin-top: 14px; font-size: 13px; color: var(--muted); }
@@ -120,7 +126,6 @@ li + li { border-top: 1px solid var(--line); }
 #tiles .maplibregl-ctrl-attrib a { color: inherit; }
 @media (prefers-color-scheme: dark) {
   #tiles .maplibregl-ctrl-icon, #tiles .maplibregl-ctrl-attrib-button { filter: invert(1); }
-  #tiles canvas { filter: brightness(1.7) contrast(.92); }
 }
 
 /* Numbered like the exits of a highway. */
@@ -142,6 +147,13 @@ li + li { border-top: 1px solid var(--line); }
 #pins .pin::before { content: ""; position: absolute; inset: -8px; } /* 44 px for a finger */
 #pins .end-pin { background: var(--ink); color: var(--page); border-radius: 50%; pointer-events: none; }
 #pins .pin[aria-pressed=true] { background: var(--now-dot); color: #15201b; z-index: 2; }
+/* Pins that would cover each other become dots; a press on the list still names them. */
+#pins .pin.small:not([aria-pressed=true]) { width: 12px; height: 12px; margin: -6px; border-width: 2px; border-radius: 50%; font-size: 0; }
+#pins .pin.small:not([aria-pressed=true])::before { inset: -4px; }
+#pins:not(.street) .end-pin::after {
+  content: attr(data-name); position: absolute; top: 100%; margin-top: 3px; font: 600 12px/1.2 system-ui, sans-serif;
+  color: var(--ink); white-space: nowrap; text-shadow: 0 0 3px var(--page), 0 0 3px var(--page);
+}
 #truck { width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: var(--now-dot); border: 3px solid #15201b; box-shadow: 0 0 0 2px var(--case); z-index: 3; }
 #whole {
   position: absolute; left: 14px; top: 14px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line);
@@ -158,8 +170,18 @@ main.busy :is(#pins, #sketch .road, #road) { opacity: .3; }
 dl { flex: 1; display: grid; grid-template-columns: 1.1fr 1fr 1.5fr 1fr; gap: 0 16px; margin: 0; }
 dt { font-size: 12px; color: var(--muted); }
 dd { margin: 0; min-height: 25px; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chart { position: relative; height: 178px; margin-top: 8px; }
-#chart { width: 100%; height: 100%; overflow: visible; }
+.key { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.key span { white-space: nowrap; }
+.key i { display: inline-block; width: 18px; margin-right: 6px; border-top: 3px solid var(--go); border-radius: 2px; vertical-align: middle; }
+.key .k-dot { width: 7px; height: 7px; border: 0; border-radius: 50%; background: var(--dot); }
+.key .k-free { border-top: 2px dashed var(--edge); }
+.chart { position: relative; height: 170px; margin-top: 6px; }
+#tip {
+  position: absolute; left: 0; top: 0; z-index: 1; padding: 4px 9px; border-radius: 8px; background: var(--ink); color: var(--page);
+  font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+#tip::before { content: ""; position: absolute; left: var(--dot-x); top: var(--dot-y); width: 11px; height: 11px; margin: -6px; border-radius: 50%; border: 3px solid var(--now-dot); }
+#chart { position: relative; width: 100%; height: 100%; overflow: visible; }
 #chart text { font: 12px system-ui, sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
 #chart .grid { stroke: var(--line); }
 #chart .dots { stroke: var(--dot); stroke-width: 4.5; stroke-linecap: round; }
@@ -169,7 +191,7 @@ dd { margin: 0; min-height: 25px; font-size: 17px; font-weight: 650; font-varian
 #chart rect { fill: var(--go); stroke: var(--page); stroke-width: 2; }
 #chart .n { fill: var(--go-ink); font-weight: 700; text-anchor: middle; }
 #head { position: absolute; left: 0; top: 0; bottom: 18px; width: 2px; margin-left: -1px; background: var(--now); pointer-events: none; will-change: transform; }
-#head::after { content: ""; position: absolute; left: -7px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--now-dot); border: 3px solid #15201b; }
+#knob { position: absolute; left: -8px; bottom: 10px; pointer-events: none; will-change: transform; width: 16px; height: 16px; border-radius: 50%; background: var(--now-dot); border: 3px solid #15201b; }
 #scrub { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
 .chart:has(:focus-visible) { outline: 3px solid var(--now-dot); outline-offset: 4px; border-radius: 8px; }
 
@@ -188,7 +210,7 @@ dd { margin: 0; min-height: 25px; font-size: 17px; font-weight: 650; font-varian
   aside, main { display: contents; }
   aside > * { margin-inline: 16px; }
   h1 { margin: 14px 16px 10px; }
-  .answer { margin-top: 16px; min-height: 148px; }
+  .answer { margin-top: 16px; min-height: 196px; }
   #map { order: 1; height: 36dvh; min-height: 230px; margin-top: 16px; }
   #road { order: 2; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
   .whatif { order: 3; }

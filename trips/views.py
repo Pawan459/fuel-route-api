@@ -26,6 +26,7 @@ class TripQuery(serializers.Serializer):
         max_value=1000,
         default=settings.DEFAULT_STOP_COST,
     )
+    reserve_miles = serializers.FloatField(min_value=0, max_value=200, default=0)
 
 
 trip_query = TripQuery()  # one for all requests: making its fields takes longer than using them

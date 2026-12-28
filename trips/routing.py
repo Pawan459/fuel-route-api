@@ -50,15 +50,16 @@ class Route:
     road: Fragment  # the line and the price of every station on it, as GeoJSON
     stations: list[Station]  # the ones it passes
     median_price: float | None
-    planners: dict[float, FuelPlanner] = field(default_factory=dict)  # by stop cost
+    planners: dict[tuple[float, float], FuelPlanner] = field(default_factory=dict)
 
-    def planner(self, stop_cost: float) -> FuelPlanner:
-        if stop_cost in self.planners:
-            return self.planners[stop_cost]
+    def planner(self, stop_cost: float, reserve_miles: float = 0) -> FuelPlanner:
+        """A reserve is a smaller tank: what is never burnt might as well not be there."""
+        if planner := self.planners.get((stop_cost, reserve_miles)):
+            return planner
         return FuelPlanner(
             self.stations,
             self.miles,
-            range_miles=settings.VEHICLE_RANGE_MILES,
+            range_miles=settings.VEHICLE_RANGE_MILES - reserve_miles,
             mpg=settings.MILES_PER_GALLON,
             stop_cost=stop_cost,
         )
@@ -73,7 +74,7 @@ def get_route(start: tuple[float, float], finish: tuple[float, float]) -> tuple[
     """The route and the seconds spent on the network, which is 0 if the route was saved."""
     places = ":".join(f"{value:.4f}" for value in (*start, *finish))  # 4 decimals: about 10 m
     # Raise the version when Route or FuelPlanner changes: saved ones have the old shape.
-    key = f"route:v7:{settings.CORRIDOR_MILES}:{places}"
+    key = f"route:v8:{settings.CORRIDOR_MILES}:{places}"
     route, seconds = memory.pop(key, None), 0.0
     if route is None:
         route = cache.get(key)
@@ -162,5 +163,5 @@ def build_route(payload: dict) -> Route:
         median_price=round(median(prices), 3) if prices else None,
     )
     # Every answer needs these two: the default plan and the strict minimum beside it.
-    route.planners = {cost: route.planner(cost) for cost in (settings.DEFAULT_STOP_COST, 0)}
+    route.planners = {(cost, 0): route.planner(cost) for cost in (settings.DEFAULT_STOP_COST, 0)}
     return route
