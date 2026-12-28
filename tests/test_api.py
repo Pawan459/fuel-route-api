@@ -75,6 +75,12 @@ def test_map_is_geojson_with_route_ends_and_stops(client, stations, osrm):
     assert page.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
 
+def test_map_url_behind_a_proxy(client, stations, osrm, settings):
+    settings.PUBLIC_URL = "https://example.org"
+    body = get(client, start="Westtown, CO", finish="Easttown, KS").json()
+    assert body["map_url"].startswith("https://example.org/?start=Westtown")
+
+
 def test_one_routing_call_then_none(client, stations, osrm):
     first = get(client, start="Westtown, CO", finish="Easttown, KS").json()
     second = get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=20).json()

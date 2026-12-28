@@ -41,6 +41,10 @@ class JSONOnly(BaseContentNegotiation):
         return renderers[0], renderers[0].media_type
 
 
+def public_url(request: Request, path: str) -> str:
+    return settings.PUBLIC_URL + path if settings.PUBLIC_URL else request.build_absolute_uri(path)
+
+
 class RouteView(APIView):
     """GET /api/route/?start=Dallas, TX&finish=Denver, CO"""
 
@@ -50,7 +54,7 @@ class RouteView(APIView):
         query = trip_query.run_validation(request.query_params)
         plan, line = plan_trip(**query)
         page = f"{reverse('map')}?{urlencode(query)}"
-        plan = {"map_url": request.build_absolute_uri(page), **plan}
+        plan = {"map_url": public_url(request, page), **plan}
         gzip = "gzip" in request.headers.get("Accept-Encoding", "")
         response = HttpResponse(render(plan, line, gzip), content_type="application/json")
         if gzip:

@@ -16,6 +16,10 @@ DATA_DIR = BASE_DIR / "data"
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"  # off by default: its error pages show too much
 SECRET_KEY = get_random_secret_key()  # nothing is signed with it, so every start may use a new one
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+if render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set by the host of the live site
+    ALLOWED_HOSTS.append(render_host)
+# The address that visitors use, when a proxy in front has another one than the app.
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "")
 
 INSTALLED_APPS = ["rest_framework", "trips"]
 

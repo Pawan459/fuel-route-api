@@ -1,0 +1,11 @@
+# The app of the live site, from the same Dockerfile. render.com > New > Blueprint
+services:
+  - type: web
+    name: fuel-route-api
+    runtime: docker
+    plan: free
+    region: frankfurt # next to the routing server
+    healthCheckPath: /
+    envVars:
+      - {key: PORT, value: "8000"}
+      - {key: PUBLIC_URL, value: "https://fuel-route.pkpawan954.workers.dev"}

@@ -14,6 +14,8 @@ RUN .venv/bin/python manage.py migrate -v 0 && .venv/bin/python manage.py load_d
 FROM python:3.15-slim-trixie
 COPY --from=build /app /app
 WORKDIR /app
+# For the saved routes when there is no Redis.
+RUN mkdir -p .cache && chown nobody .cache
 USER nobody
 EXPOSE 8000
 # One process, so that all requests share the routes in its memory. Granian passes a request to
