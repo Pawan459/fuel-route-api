@@ -64,6 +64,9 @@
     <h2>Trips to try</h2>
     <div class="options" id="examples"></div>
   </section>
+
+  <footer>{% if demo_until %}This demo stays online until {{ demo_until }}, then it is removed from our servers.
+    {% endif %}<a href="https://github.com/Pawan459/fuel-route-api">Code and docs</a></footer>
 </aside>
 
 <main>
@@ -102,7 +105,13 @@
 </script>
 <script type="module">
 const API = "{% url 'route' %}";
-{% include "map/page.js" %}
+{% include "map/js/base.js" %}
+{% include "map/js/drive.js" %}
+{% include "map/js/chart.js" %}
+{% include "map/js/map.js" %}
+{% include "map/js/stops.js" %}
+{% include "map/js/answer.js" %}
+{% include "map/js/question.js" %}
 </script>
 </body>
 </html>

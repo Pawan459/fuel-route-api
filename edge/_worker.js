@@ -2,7 +2,7 @@
 // week: in the data centre next to the visitor, and in one store (KV) for all data centres.
 // Only a question that is new goes on to Django, which sleeps on its free host when nobody asks.
 const WEEK = 7 * 24 * 60 * 60
-const VERSION = 'v3' // raise it when the page or the answers change: the kept ones are then forgotten
+const VERSION = 'v4' // raise it when the page or the answers change: the kept ones are then forgotten
 
 /** One name for one question: defaults filled in, order fixed. The page is the same for all trips. */
 function nameOf(url) {

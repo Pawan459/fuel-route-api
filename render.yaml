@@ -9,3 +9,4 @@ services:
     envVars:
       - {key: PORT, value: "8000"}
       - {key: PUBLIC_URL, value: "https://fuel-route-api.pages.dev"}
+      - {key: DEMO_UNTIL, value: "28 February 2027"}

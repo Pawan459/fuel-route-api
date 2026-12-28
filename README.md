@@ -7,7 +7,24 @@ fuel costs. Django 6.1, Python 3.15, one call to a free routing API for a new ro
 **[Live API](https://fuel-route-api.pages.dev/api/route/?start=New+York,+NY&finish=Los+Angeles,+CA)** ·
 **[Video, 2 minutes](https://fuel-route-api.pages.dev/demo.mp4)**
 
+> **The live links are a demo.** They stay online until 28 February 2027. Then the app and its data are removed
+> from our servers, and the links stop working. The code here keeps running with one Docker command.
+
 [![The demo: requests, the map, the code and the benchmark](docs/demo.gif)](https://fuel-route-api.pages.dev/demo.mp4)
+
+## What was asked, and where it is
+
+| Asked | Answer | Code |
+|---|---|---|
+| Start and finish in the USA | City names or coordinates, found in a local table | `trips/places.py` |
+| A map of the route with the fuel stops | A page, and GeoJSON for any other map | `trips/templates/map/`, `trips/planner.py` |
+| Cost-effective stops | The cheapest plan there is, checked against brute force | `trips/fuel.py` |
+| 500 miles range, 10 miles per gallon | No leg is longer than the fuel in the tank allows | `config/settings.py` |
+| Total money spent on fuel | `fuel.total_cost` | `trips/planner.py` |
+| The given price file | 99.6% of its US stations are placed on the map, once | `trips/management/commands/load_data.py` |
+| Few calls to a free routing API | **1** for a new route, **0** for a saved one | `trips/routing.py` |
+| Quick | **0.14 ms** repeated, **0.62 ms** for a saved route | [Numbers](#numbers) |
+| Latest stable Django | Django 6.1 on Python 3.15 | `pyproject.toml` |
 
 ## Run it
 
@@ -44,16 +61,21 @@ uv run pytest                # 108 tests
 | Money saved against filling up when nearly empty | **$268, or 10%**, on five trips |
 | Stations located | 6,597 of 6,626 (**99.6%**) |
 | Proof of the lowest price | equal to brute force on **20,000** random trips |
-| Calls to the routing API | **1** for a new route, **0** for a saved one |
 | Checks | 108 tests, 57 Postman checks, in Docker and on the live site |
 
 The live app stands in Frankfurt, near the routing server, so a new route is found over ten times as fast as from the laptop.
 
 ![Response times: first version and now](docs/speed.svg)
 
-In Docker: over HTTP on a laptop (Apple M5 Pro), five long trips, one request after another, the
-two versions in turns. 60 blocks count, 6,000 new questions and 12,000 repeats a version: those with the laptop at least 70% idle before and after.
-`scripts/benchmark.py` measures your machine. Live: 15 new routes, 30 new questions and 30 repeats.
+<details><summary>How this was measured</summary>
+
+- **In Docker:** over HTTP on a laptop (Apple M5 Pro), five long trips, one request after another, the first version and this
+  one in turns: 6,000 new questions and 12,000 repeats each. Only blocks with the laptop at least 70% idle before and after
+  count, 60 of 310.
+- **Live:** 15 new routes, 30 new questions, 30 repeats, from another continent.
+- **On your machine:** `uv run scripts/benchmark.py 127.0.0.1:8000`
+
+</details>
 
 ![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
 
@@ -92,10 +114,6 @@ most 500 miles earlier. Each grey dot is a station, each blue line shows how far
 - Places are found in a local table, so the only outside call is the route itself.
 - Equal questions at the same moment share one routing call. If Redis is down, the API still answers.
 
-**The live site** costs nothing: a Cloudflare Pages worker (`edge/`) keeps every finished answer near the visitor, in front
-of the same Docker image on Render's free plan (`render.yaml`). That one sleeps when idle, so a route that nobody asked
-for before can take up to a minute there.
-
 `docker compose exec app .venv/bin/python manage.py warm` saves the 132 routes between 12 large cities ahead of time.
 
 <details><summary>Proof that the plan is the lowest price</summary>
@@ -112,6 +130,38 @@ for before can take up to a minute there.
    one, from the last to the first. Of several plans at the same total, it returns one with the fewest stops.
 
 </details>
+
+### The live site
+
+```mermaid
+flowchart LR
+    v([visitor]) --> edge["Cloudflare Pages<br/>finished answers, near the visitor"]
+    edge -- "only new questions" --> render["Render, Frankfurt<br/>the same Docker image"]
+    render -- "only new routes, 30 ms" --> osrm["OSRM"]
+```
+
+Both plans are free. Render sleeps when idle, so a route that nobody asked for before can take up to a minute.
+
+## Where things are
+
+```text
+config/                 settings, addresses, compression, a cache that can do without Redis
+trips/                  the app, in the order of a request:
+  views.py                the question: parameters and their checks
+  places.py, names.py     city names to coordinates
+  routing.py, geo.py      the road, by one call, and its geometry
+  stations.py             the stations within 5 miles of it
+  fuel.py                 where to buy, and how much: pure Python, no Django
+  planner.py              puts the answer together
+  reply.py                writes and compresses it
+  templates/map/          the page: page.html, page.css, js/ (drive, chart, map, stops, answer, question)
+  management/commands/    load_data, warm
+tests/                  108 tests, one file for each part
+scripts/                benchmark, charts of this page, source data
+data/                   prices, places and the outline of the USA
+compose.yaml, nginx.conf, Dockerfile      everything in Docker
+edge/, render.yaml                        the live site
+```
 
 ## The API: `GET /api/route/`
 

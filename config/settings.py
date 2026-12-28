@@ -20,6 +20,7 @@ if render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set by the host
     ALLOWED_HOSTS.append(render_host)
 # The address that visitors use, when a proxy in front has another one than the app.
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "")
+DEMO_UNTIL = os.environ.get("DEMO_UNTIL", "")  # the page says so, for example "June 2027"
 
 INSTALLED_APPS = ["rest_framework", "trips"]
 
