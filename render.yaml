@@ -8,4 +8,4 @@ services:
     healthCheckPath: /
     envVars:
       - {key: PORT, value: "8000"}
-      - {key: PUBLIC_URL, value: "https://fuel-route.pkpawan954.workers.dev"}
+      - {key: PUBLIC_URL, value: "https://fuel-route-api.pages.dev"}

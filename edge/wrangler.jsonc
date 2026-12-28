@@ -1,8 +1,7 @@
 {
-  "name": "fuel-route",
-  "main": "worker.js",
+  "name": "fuel-route-api",
+  "pages_build_output_dir": "dist",
   "compatibility_date": "2026-12-15",
-  "workers_dev": true,
-  "kv_namespaces": [{ "binding": "ANSWERS", "id": "local" }],
-  "vars": { "API": "https://fuel-route-api.onrender.com" }
+  "kv_namespaces": [{ "binding": "ANSWERS", "id": "e48e714ee820403d85d1c25193d20771" }],
+  "vars": { "API": "https://fuel-route-api-5mbd.onrender.com" }
 }

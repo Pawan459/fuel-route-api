@@ -1,4 +1,4 @@
-// The live site: Cloudflare keeps every finished answer and sends it from near the visitor.
+// The live site, a free Cloudflare Pages project (deploy.sh). It keeps every finished answer.
 // Only a question that is new goes on to Django, which sleeps on its free host when nobody asks.
 const WEEK = 7 * 24 * 60 * 60
 
@@ -18,7 +18,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (request.method !== 'GET' || !['/', '/api/route/'].includes(url.pathname)) {
-      return new Response('Not found', { status: 404 })
+      return env.ASSETS.fetch(request) // the video and the pictures of the README
     }
     const name = nameOf(url)
     const kept = await env.ANSWERS.getWithMetadata(name, { type: 'stream', cacheTtl: 3600 })
