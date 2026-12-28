@@ -46,7 +46,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (url.pathname === '/demo.mp4' && request.method === 'GET') return video(request, env)
-    if (request.method !== 'GET' || !['/', '/api/route/'].includes(url.pathname)) {
+    if (!['GET', 'HEAD'].includes(request.method) || !['/', '/api/route/'].includes(url.pathname)) {
       return env.ASSETS.fetch(request) // the video and the pictures of the README
     }
     const name = VERSION + nameOf(url)

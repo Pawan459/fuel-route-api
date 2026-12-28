@@ -33,20 +33,27 @@ uv run pytest                # 108 tests
 
 ## Numbers
 
+| Median | In Docker on a laptop | On the live site |
+|---|---|---|
+| Same question again | **0.14 ms** | 30 ms, of which 9 ms is the network alone |
+| New question about a saved route | **0.62 ms** for the whole request, 86% under 1 ms | **0.2 ms** to plan it, the rest is distance |
+| New route | 354 ms, of which 345 ms is the routing server | **about 100 ms** on the server, of which **30 ms** is the routing server, plus the distance |
+
 | | |
 |---|---|
-| Same question again | **0.14 ms** (99% under 0.46 ms) |
-| New question about a saved route | **0.62 ms** (86% under 1 ms, 99% under 1.8 ms) |
-| New route | **354 ms**, of which 345 ms is the wait for the free routing server |
 | Money saved against filling up when nearly empty | **$268, or 10%**, on five trips |
-| Stations located | 6,597 of 6,626 (99.6%) |
-| Proof of the lowest price | equal to brute force on 20,000 random trips |
+| Stations located | 6,597 of 6,626 (**99.6%**) |
+| Proof of the lowest price | equal to brute force on **20,000** random trips |
+| Calls to the routing API | **1** for a new route, **0** for a saved one |
+| Checks | 108 tests, 57 Postman checks, in Docker and on the live site |
+
+The live app stands in Frankfurt, near the routing server, so a new route is found over ten times as fast as from the laptop.
 
 ![Response times: first version and now](docs/speed.svg)
 
-Medians over HTTP against `docker compose` on a laptop (Apple M5 Pro), five long trips, one request after another, the
+In Docker: over HTTP on a laptop (Apple M5 Pro), five long trips, one request after another, the
 two versions in turns. 60 blocks count, 6,000 new questions and 12,000 repeats a version: those with the laptop at least 70% idle before and after.
-`scripts/benchmark.py` measures your machine.
+`scripts/benchmark.py` measures your machine. Live: 15 new routes, 30 new questions and 30 repeats.
 
 ![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
 
