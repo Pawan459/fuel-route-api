@@ -52,11 +52,11 @@ class RouteView(APIView):
 
     def get(self, request: Request) -> HttpResponse:
         query = trip_query.run_validation(request.query_params)
-        plan, line = plan_trip(**query)
+        plan, road = plan_trip(**query)
         page = f"{reverse('map')}?{urlencode(query)}"
         plan = {"map_url": public_url(request, page), **plan}
         gzip = "gzip" in request.headers.get("Accept-Encoding", "")
-        response = HttpResponse(render(plan, line, gzip), content_type="application/json")
+        response = HttpResponse(render(plan, road, gzip), content_type="application/json")
         if gzip:
             response["Content-Encoding"] = "gzip"
         # A reply that made a routing call is not kept, so a repeated one never claims a call.

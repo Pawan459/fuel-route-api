@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181b" media="(prefers-color-scheme: dark)">
+<meta name="description" content="The cheapest places to buy fuel on a drive in the USA, and what the trip costs.">
+<title>Fuel stops along a route</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23006b3f'/%3E%3Cpath d='M9 24c0-8 14-6 14-14' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='24' r='3.5' fill='%23fff'/%3E%3Ccircle cx='23' cy='9' r='3.5' fill='%23ffb81c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<style>{% include "map/page.css" %}</style>
+</head>
+<body>
+<aside>
+  <h1>Fuel stops along a route</h1>
+
+  <form id="form">
+    <div class="ends">
+      <label class="end a"><span>Start</span>
+        <input name="start" required maxlength="100" list="cities" autocomplete="off" placeholder="Dallas, TX"></label>
+      <label class="end b"><span>Finish</span>
+        <input name="finish" required maxlength="100" list="cities" autocomplete="off" placeholder="Denver, CO"></label>
+      <button type="button" id="swap" aria-label="Swap start and finish">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 16V4M3.5 7l3-3 3 3M13.5 4v12M10.5 13l3 3 3-3"/></svg></button>
+    </div>
+    <button class="go">Plan trip</button>
+    <datalist id="cities"></datalist>
+  </form>
+
+  <section class="answer">
+    <p id="said" class="sr" role="status"></p>
+    <div id="error" role="alert" hidden><p></p><div class="options"></div></div>
+    <div id="result">
+      <p id="total">&nbsp;</p>
+      <p id="facts">&nbsp;</p>
+      <p id="wait" hidden></p>
+      <p id="lowest" hidden><span></span> <button type="button"></button></p>
+    </div>
+    <div id="chosen"></div>
+  </section>
+
+  <fieldset class="whatif" form="form">
+    <legend>What if? <span id="effect"></span></legend>
+    <label for="gallons">Fuel at the start <output id="gallons-out"></output></label>
+    <input id="gallons" name="start_gallons" form="form" type="range" min="0" max="50" step="any" value="50">
+    <label for="saving">A stop must save <output id="saving-out"></output></label>
+    <input id="saving" name="stop_cost" form="form" type="range" min="0" max="50" step="any" value="5">
+  </fieldset>
+
+  <section class="list">
+    <h2 id="count" hidden></h2>
+    <ol id="stops"></ol>
+    <p id="summary"></p>
+  </section>
+
+  <section class="ideas">
+    <h2>Trips to try</h2>
+    <div class="options" id="examples"></div>
+  </section>
+</aside>
+
+<main>
+  <div id="map" role="region" aria-label="Map of the route">
+    <svg id="sketch" aria-hidden="true"><g><path class="land" d="{% include "map/usa.txt" %}"/><path class="road case"/><path class="road"/></g></svg>
+    <div id="tiles"></div>
+    <div id="pins"></div>
+    <button id="whole" type="button" hidden>Whole route</button>
+  </div>
+
+  <section id="road" aria-label="The drive, mile by mile">
+    <div class="dash">
+      <button id="play" type="button" aria-label="Play the drive">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-play" d="M6 3.8v12.4L16 10z"/><path class="i-pause" d="M6 4h3v12H6zM11 4h3v12h-3z"/></svg></button>
+      <dl>
+        <div><dt>Mile</dt><dd id="d-mile"></dd></div>
+        <div><dt>In the tank</dt><dd id="d-tank"></dd></div>
+        <div><dt>Burning fuel of</dt><dd id="d-price"></dd></div>
+        <div><dt>Spent so far</dt><dd id="d-spent"></dd></div>
+      </dl>
+    </div>
+    <div class="chart">
+      <svg id="chart" aria-hidden="true"></svg>
+      <div id="head"></div>
+      <input id="scrub" type="range" min="0" step="1" value="0" aria-label="Drive along the route">
+    </div>
+  </section>
+</main>
+
+<script type="importmap">
+{"imports": {"maplibre-gl": "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs"},
+ "integrity": {"https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs": "sha256-+Z6zvoWNgoK7fQLHtVI+cztaHb0u2fzYDKBDnZ7isvU="}}
+</script>
+<script type="module">
+const API = "{% url 'route' %}";
+{% include "map/page.js" %}
+</script>
+</body>
+</html>

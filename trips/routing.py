@@ -47,7 +47,7 @@ class Route:
 
     miles: float
     hours: float
-    line: Fragment  # longitude, latitude, ready to be drawn
+    road: Fragment  # the line and the price of every station on it, as GeoJSON
     stations: list[Station]  # the ones it passes
     median_price: float | None
     planners: dict[float, FuelPlanner] = field(default_factory=dict)  # by stop cost
@@ -73,7 +73,7 @@ def get_route(start: tuple[float, float], finish: tuple[float, float]) -> tuple[
     """The route and the seconds spent on the network, which is 0 if the route was saved."""
     places = ":".join(f"{value:.4f}" for value in (*start, *finish))  # 4 decimals: about 10 m
     # Raise the version when Route or FuelPlanner changes: saved ones have the old shape.
-    key = f"route:v6:{settings.CORRIDOR_MILES}:{places}"
+    key = f"route:v7:{settings.CORRIDOR_MILES}:{places}"
     route, seconds = memory.pop(key, None), 0.0
     if route is None:
         route = cache.get(key)
@@ -145,11 +145,19 @@ def build_route(payload: dict) -> Route:
     step_miles = miles / (len(samples) - 1)
     line = np.round(simplify(points, DRAWING_TOLERANCE_MILES)[:, ::-1], 4)  # about 10 m
     stations = stations_along(unit_vectors(samples), step_miles)
+    road = {
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": line.tolist()},
+        "properties": {
+            "kind": "route",
+            "station_prices": [[round(s.mile, 1), s.price] for s in stations],  # mile, dollars
+        },
+    }
     prices = [s.price for s in stations]
     route = Route(
         miles=miles,
         hours=best["duration"] / 3600,
-        line=Fragment(line.tolist()),
+        road=Fragment(road),
         stations=stations,
         median_price=round(median(prices), 3) if prices else None,
     )

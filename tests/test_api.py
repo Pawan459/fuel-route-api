@@ -68,6 +68,9 @@ def test_map_is_geojson_with_route_ends_and_stops(client, stations, osrm):
     kinds = [feature["properties"]["kind"] for feature in features]
     assert kinds == ["route", "start", "finish", "fuel_stop"]
     assert features[0]["geometry"]["coordinates"][0] == [-104.0, 39.0]  # longitude first
+    prices = features[0]["properties"]["station_prices"]
+    assert [price for _, price in prices] == [3.6, 3.0, 3.25]
+    assert prices[0][0] == pytest.approx(54.3, abs=0.4)
     assert "start_gallons=20" in body["map_url"]
     page = client.get(body["map_url"])
     assert page.status_code == 200
@@ -213,6 +216,7 @@ def test_fuel_gap_is_explained(client, stations, osrm):
     assert error["runs_dry_at_mile"] == 10
     assert error["gap_miles"] == [0, pytest.approx(54.3, abs=0.4)]
     assert "Needed to get there: 6 gal." in error["message"]
+    assert error["needed_gallons"] == 6
     assert get(client, start="Westtown, CO", finish="Easttown, KS", start_gallons=6).json()["fuel"]
 
 

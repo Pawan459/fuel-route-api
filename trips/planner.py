@@ -19,7 +19,7 @@ from .stations import all_stations
 def plan_trip(
     start: str, finish: str, start_gallons: float, stop_cost: float
 ) -> tuple[dict[str, Any], Fragment]:
-    """The answer, and the line of the road that belongs in its map."""
+    """The answer, and the road that belongs in its map."""
     began = time.perf_counter()
     all_stations()  # says so if the data is not loaded; otherwise no place would be found
     origin, destination = resolve(start, "start"), resolve(finish, "finish")
@@ -61,7 +61,7 @@ def plan_trip(
             "attribution": "Route: OSRM. Map data: © OpenStreetMap contributors (ODbL).",
         },
     }
-    return answer, route.line
+    return answer, route.road
 
 
 def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[dict[str, Any]]:
@@ -79,6 +79,7 @@ def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[d
             "fuel_gap",
             runs_dry_at_mile=round(gap.mile, 1),
             gap_miles=[round(last, 1), round(gap.next_mile, 1)],
+            needed_gallons=needed if hint else None,
         ) from gap
 
     stops: list[dict[str, Any]] = []
@@ -174,7 +175,7 @@ def geojson(start: Location, finish: Location, stops: list[dict[str, Any]]) -> d
     return {
         "type": "FeatureCollection",
         "features": [
-            feature("route", "LineString", None),  # reply.render() puts the line in
+            None,  # reply.render() puts the road in
             feature("start", "Point", [start.lon, start.lat], label=start.label),
             feature("finish", "Point", [finish.lon, finish.lat], label=finish.label),
             *(feature("fuel_stop", "Point", [s["lon"], s["lat"]], **s) for s in stops),

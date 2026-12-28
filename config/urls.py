@@ -6,7 +6,7 @@ from trips.views import RouteView
 
 # The page is the same for everybody. Its own script reads the trip from the address.
 map_page = cache_control(public=True, max_age=300, s_maxage=3600)(
-    TemplateView.as_view(template_name="map.html")
+    TemplateView.as_view(template_name="map/page.html")
 )
 
 urlpatterns = [
