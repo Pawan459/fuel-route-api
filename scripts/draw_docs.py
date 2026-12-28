@@ -33,9 +33,9 @@ TRIPS = [
 TANK, MPG = 500, 10
 # Milliseconds, the median of scripts/benchmark.py: the first version, this one.
 SPEED = [
-    ("Same question again", 0, 0),
-    ("New question, saved route", 0, 0),
-    ("New route", 0, 0),
+    ("Same question again", 0.48, 0.17),
+    ("New question, saved route", 5.3, 0.82),
+    ("New route", 348, 354),
 ]
 INK, MUTED, GRID, DOT = "#191919", "#666666", "#e6e6e6", "#c4c4c4"
 BLUE, ORANGE = "#257de0", "#f47230"

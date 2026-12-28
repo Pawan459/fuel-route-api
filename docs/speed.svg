@@ -1,20 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 212" role="img" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
-<title>Time of a new, a saved and a repeated question</title>
-<rect width="860" height="212" rx="8" fill="#ffffff"/>
-<text x="20.0" y="32.0" font-size="17" fill="#191919" font-weight="600">Where the time goes</text>
-<text x="20.0" y="54.0" font-size="13" fill="#666666">Milliseconds, New York to Los Angeles</text>
-<rect x="470" y="44" width="12" height="12" rx="2" fill="#c4c4c4"/>
-<text x="488.0" y="54.0" font-size="13" fill="#666666">waiting for the routing server</text>
-<rect x="706" y="44" width="12" height="12" rx="2" fill="#257de0"/>
-<text x="724.0" y="54.0" font-size="13" fill="#666666">our own work</text>
-<text x="198.0" y="99.0" font-size="13" fill="#191919" text-anchor="end">New route</text>
-<path d="M210 84h495.0v20H210z" fill="#c4c4c4"/>
-<path d="M707.0 84h45.0v20H707.0z" fill="#257de0"/>
-<text x="760.0" y="99.0" font-size="13" fill="#191919">330 + 30</text>
-<text x="198.0" y="139.0" font-size="13" fill="#191919" text-anchor="end">Saved route, new question</text>
-<path d="M210 124h18.0v20H210z" fill="#257de0"/>
-<text x="236.0" y="139.0" font-size="13" fill="#191919">12</text>
-<text x="198.0" y="179.0" font-size="13" fill="#191919" text-anchor="end">Repeated question</text>
-<path d="M210 164h1v20H210z" fill="#257de0"/>
-<text x="218.4" y="179.0" font-size="13" fill="#191919">0.3</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 284" role="img" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<title>Response times, first version and now</title>
+<rect width="860" height="284" rx="8" fill="#ffffff"/>
+<text x="20.0" y="32.0" font-size="17" fill="#191919" font-weight="600">Below a millisecond once a route is saved</text>
+<text x="20.0" y="54.0" font-size="13" fill="#666666">Median milliseconds over HTTP, five trips. Each step is ten times the last.</text>
+<circle cx="590" cy="50" r="6" fill="#c4c4c4"/>
+<text x="602.0" y="54.0" font-size="13" fill="#666666">first version</text>
+<circle cx="706" cy="50" r="6" fill="#257de0"/>
+<text x="718.0" y="54.0" font-size="13" fill="#666666">now</text>
+<path d="M210.0 90V248" stroke="#e6e6e6" stroke-width="1"/>
+<text x="210.0" y="268.0" font-size="12" fill="#666666" text-anchor="middle">0.1 ms</text>
+<path d="M362.5 90V248" stroke="#191919" stroke-width="1.5"/>
+<text x="362.5" y="268.0" font-size="12" fill="#666666" text-anchor="middle">1 ms</text>
+<path d="M515.0 90V248" stroke="#e6e6e6" stroke-width="1"/>
+<text x="515.0" y="268.0" font-size="12" fill="#666666" text-anchor="middle">10 ms</text>
+<path d="M667.5 90V248" stroke="#e6e6e6" stroke-width="1"/>
+<text x="667.5" y="268.0" font-size="12" fill="#666666" text-anchor="middle">100 ms</text>
+<path d="M820.0 90V248" stroke="#e6e6e6" stroke-width="1"/>
+<text x="820.0" y="268.0" font-size="12" fill="#666666" text-anchor="middle">1,000 ms</text>
+<text x="196.0" y="122.0" font-size="13" fill="#191919" text-anchor="end">Same question again</text>
+<path d="M245.1 118H313.9" stroke="#c4c4c4" stroke-width="2"/><circle cx="313.9" cy="118" r="6" fill="#c4c4c4"/>
+<text x="325.9" y="122.0" font-size="13" fill="#666666">0.48</text>
+<circle cx="245.1" cy="118" r="7" fill="#257de0"/>
+<text x="232.1" y="122.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.17</text>
+<text x="196.0" y="170.0" font-size="13" fill="#191919" text-anchor="end">New question, saved route</text>
+<path d="M349.4 166H473.0" stroke="#c4c4c4" stroke-width="2"/><circle cx="473.0" cy="166" r="6" fill="#c4c4c4"/>
+<text x="485.0" y="170.0" font-size="13" fill="#666666">5.3</text>
+<circle cx="349.4" cy="166" r="7" fill="#257de0"/>
+<text x="336.4" y="170.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">0.82</text>
+<text x="196.0" y="218.0" font-size="13" fill="#191919" text-anchor="end">New route</text>
+<circle cx="751.2" cy="214" r="7" fill="#257de0"/>
+<text x="738.2" y="218.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600">354</text>
 </svg>

@@ -3,9 +3,11 @@
 Give it a start and a finish in the USA. It returns the driving route, the cheapest fuel stops along it, and what the
 fuel costs. Django 6.1, Python 3.15, one call to a free routing API for a new route and none for a saved one.
 
-[![The demo: requests, the map, the code and the benchmark](docs/demo.gif)](docs/demo.mp4)
+**[Live map](https://fuel-route-api.pages.dev/?start=New+York,+NY&finish=Los+Angeles,+CA)** ·
+**[Live API](https://fuel-route-api.pages.dev/api/route/?start=New+York,+NY&finish=Los+Angeles,+CA)** ·
+**[Video, 2 minutes](https://fuel-route-api.pages.dev/demo.mp4)**
 
-*[Watch the video](docs/demo.mp4), VIDEOLEN.*
+[![The demo: requests, the map, the code and the benchmark](docs/demo.gif)](https://fuel-route-api.pages.dev/demo.mp4)
 
 ## Run it
 
@@ -24,7 +26,7 @@ uv sync                      # needs uv: https://docs.astral.sh/uv/
 uv run manage.py migrate
 uv run manage.py load_data   # about 10 seconds
 uv run manage.py runserver
-uv run pytest                # 105 tests
+uv run pytest                # 106 tests
 ```
 
 </details>
@@ -33,17 +35,17 @@ uv run pytest                # 105 tests
 
 | | |
 |---|---|
-| Same question again | **MS1** (99% under P1) |
-| New question about a saved route | **MS2** (99% under P2) |
-| New route | **MS3**, of which MS4 is the wait for the free routing server |
+| Same question again | **0.17 ms** (99% under 0.36 ms) |
+| New question about a saved route | **0.82 ms** (99% under 1.4 ms) |
+| New route | **354 ms**, of which 345 ms is the wait for the free routing server |
 | Money saved against filling up when nearly empty | **$268, or 10%**, on five trips |
 | Stations located | 6,597 of 6,626 (99.6%) |
 | Proof of the lowest price | equal to brute force on 20,000 random trips |
 
 ![Response times: first version and now](docs/speed.svg)
 
-Measured with `scripts/benchmark.py` against `docker compose` on a laptop (Apple M5 Pro on battery), one request after another, five long
-trips.
+Measured with `scripts/benchmark.py` against `docker compose` on a laptop (Apple M5 Pro, on battery), one request
+after another, five long trips. An HTTP client is part of every figure.
 
 ![Fuel cost of five trips: filling up when nearly empty against this API](docs/savings.svg)
 
@@ -52,9 +54,9 @@ trips.
 ```mermaid
 flowchart LR
     q([question]) --> nginx{{"nginx<br/>finished answers"}}
-    nginx -- "MSN" --> a([answer])
+    nginx -- "0.17 ms" --> a([answer])
     nginx -- new question --> app{{"Django<br/>last 100 routes in memory"}}
-    app -- "MSA" --> a
+    app -- "0.82 ms" --> a
     app -- "not in memory" --> redis[("Redis<br/>all saved routes")]
     redis -- "never seen" --> osrm["OSRM<br/>one call"]
 ```
@@ -71,6 +73,10 @@ most 500 miles earlier. Each grey dot is a station, each blue line shows how far
 - The line of the road is nearly all of an answer. It is compressed once, and each answer is put together around it.
 - Places are found in a local table, so the only outside call is the route itself.
 - Equal questions at the same moment share one routing call. If Redis is down, the API still answers.
+
+**The live site** costs nothing: a Cloudflare Pages worker (`edge/`) keeps every finished answer near the visitor, in front
+of the same Docker image on Render's free plan (`render.yaml`). That one sleeps when idle, so a route that nobody asked
+for before can take up to a minute there.
 
 `docker compose exec app .venv/bin/python manage.py warm` saves the 132 routes between 12 large cities ahead of time.
 
