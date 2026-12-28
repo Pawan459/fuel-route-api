@@ -8,6 +8,7 @@ It needs the loaded stations, and asks the routing server for the trips that are
 import os
 import sys
 from collections.abc import Callable
+from math import log10
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,7 +19,7 @@ import django  # noqa: E402
 
 django.setup()
 
-from trips.fuel import Purchase, Station, plan_fuel  # noqa: E402
+from trips.fuel import Purchase, Station  # noqa: E402
 from trips.places import resolve  # noqa: E402
 from trips.routing import Route, get_route  # noqa: E402
 
@@ -30,11 +31,11 @@ TRIPS = [
     ("Dallas, TX", "Denver, CO"),
 ]
 TANK, MPG = 500, 10
-# Measured, New York to Los Angeles: milliseconds for the routing server, milliseconds of our work.
+# Milliseconds, the median of scripts/benchmark.py: the first version, this one.
 SPEED = [
-    ("New route", 330, 30),
-    ("Saved route, new question", 0, 12),
-    ("Repeated question", 0, 0.3),
+    ("Same question again", 0, 0),
+    ("New question, saved route", 0, 0),
+    ("New route", 0, 0),
 ]
 INK, MUTED, GRID, DOT = "#191919", "#666666", "#e6e6e6", "#c4c4c4"
 BLUE, ORANGE = "#257de0", "#f47230"
@@ -46,8 +47,7 @@ def route_of(start: str, finish: str) -> Route:
 
 
 def best(route: Route, stop_cost: float) -> list[Purchase]:
-    options = {"start_miles": TANK, "range_miles": TANK, "mpg": MPG, "stop_cost": stop_cost}
-    return plan_fuel(route.stations, route.miles, **options)
+    return route.planner(stop_cost).plan(TANK)
 
 
 def by_rule(route: Route, choose: Callable[[list[Station]], Station]) -> list[Purchase]:
@@ -171,24 +171,41 @@ def draw_costs(rows: list[tuple[str, float, float]]) -> None:
 
 
 def draw_speed() -> None:
-    left, scale, top = 210, 1.5, 84
+    """Two dots for each question on a scale where every step is ten times the one before."""
+    left, right, top, step = 210, 820, 104, 48
+    bottom = top + step * len(SPEED)
+
+    def x(ms: float) -> float:
+        return left + (right - left) * (log10(ms) + 1) / 4
+
     parts = [
-        text(20, 32, "Where the time goes", 17, INK, font_weight="600"),
-        text(20, 54, "Milliseconds, New York to Los Angeles"),
-        f'<rect x="470" y="44" width="12" height="12" rx="2" fill="{DOT}"/>',
-        text(488, 54, "waiting for the routing server"),
-        f'<rect x="706" y="44" width="12" height="12" rx="2" fill="{BLUE}"/>',
-        text(724, 54, "our own work"),
+        text(20, 32, "Below a millisecond once a route is saved", 17, INK, font_weight="600"),
+        text(20, 54, "Median milliseconds over HTTP, five trips. Each step is ten times the last."),
+        f'<circle cx="590" cy="50" r="6" fill="{DOT}"/>',
+        text(602, 54, "first version"),
+        f'<circle cx="706" cy="50" r="6" fill="{BLUE}"/>',
+        text(718, 54, "now"),
     ]
-    for i, (name, waiting, ours) in enumerate(SPEED):
-        y, start = top + 40 * i, left + (waiting * scale + 2 if waiting else 0)
-        parts.append(text(left - 12, y + 15, name, 13, INK, text_anchor="end"))
-        if waiting:
-            parts.append(f'<path d="M{left} {y}h{waiting * scale}v20H{left}z" fill="{DOT}"/>')
-        parts.append(f'<path d="M{start} {y}h{max(ours * scale, 1)}v20H{start}z" fill="{BLUE}"/>')
-        label = f"{waiting} + {ours}" if waiting else ours
-        parts.append(text(start + ours * scale + 8, y + 15, label, 13, INK))
-    save("speed.svg", "Time of a new, a saved and a repeated question", 860, 212, parts)
+    for ms in (0.1, 1, 10, 100, 1000):
+        ink, width = (INK, 1.5) if ms == 1 else (GRID, 1)
+        parts.append(
+            f'<path d="M{x(ms):.1f} {top - 14}V{bottom}" stroke="{ink}" stroke-width="{width}"/>'
+        )
+        label = f"{ms:,} ms"
+        parts.append(text(x(ms), bottom + 20, label, 12, text_anchor="middle"))
+    for i, (name, before, now) in enumerate(SPEED):
+        y = top + 14 + step * i
+        parts.append(text(left - 14, y + 4, name, 13, INK, text_anchor="end"))
+        if before / now > 1.2:
+            parts.append(
+                f'<path d="M{x(now):.1f} {y}H{x(before):.1f}" stroke="{DOT}" stroke-width="2"/>'
+                f'<circle cx="{x(before):.1f}" cy="{y}" r="6" fill="{DOT}"/>'
+            )
+            parts.append(text(x(before) + 12, y + 4, f"{before:g}", 13))
+        parts.append(f'<circle cx="{x(now):.1f}" cy="{y}" r="7" fill="{BLUE}"/>')
+        anchor = {"text_anchor": "end", "font_weight": "600"}
+        parts.append(text(x(now) - 13, y + 4, f"{now:g}", 13, INK, **anchor))
+    save("speed.svg", "Response times, first version and now", 860, bottom + 36, parts)
 
 
 def main() -> None:

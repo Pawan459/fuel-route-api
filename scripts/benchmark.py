@@ -5,6 +5,7 @@
 New routes go to a free public server, so there are only ten, one per second.
 """
 
+import gzip
 import http.client
 import json
 import random
@@ -23,8 +24,11 @@ TRIPS = [  # start as coordinates, so that a small random shift makes the route 
 
 def report(name: str, values: list[float]) -> None:
     values = sorted(values)
-    p50, p95 = (values[round(q * (len(values) - 1))] for q in (0.5, 0.95))
-    print(f"{name:<32} n={len(values):<5} p50 {p50:8.2f} ms   p95 {p95:8.2f} ms")
+    p50, p99 = (values[round(q * (len(values) - 1))] for q in (0.5, 0.99))
+    under = sum(value < 1 for value in values) / len(values)
+    print(
+        f"{name:<32} n={len(values):<5} p50 {p50:7.3f} ms   p99 {p99:7.3f} ms   {under:4.0%} < 1 ms"
+    )
 
 
 def main(address: str) -> None:
@@ -32,10 +36,12 @@ def main(address: str) -> None:
 
     def ask(params: dict) -> tuple[float, dict, bytes]:
         began = time.perf_counter()
-        connection.request("GET", "/api/route/?" + urlencode(params))
+        url = "/api/route/?" + urlencode(params)
+        connection.request("GET", url, headers={"Accept-Encoding": "gzip"})
         response = connection.getresponse()
         body = response.read()
         elapsed = (time.perf_counter() - began) * 1000
+        body = gzip.decompress(body)
         assert response.status == 200, body
         return elapsed, dict(response.getheaders()), body
 
@@ -49,16 +55,19 @@ def main(address: str) -> None:
         assert meta["routing_calls"] == 1
         new.append(elapsed)
         routing.append(meta["routing_ms"])
-    for gallons in range(20, 50):
+    for step in range(200):  # amounts of fuel that nobody asked about before
         for trip in trips:
-            elapsed, headers, _ = ask({**trip, "start_gallons": gallons})
-            assert "Age" not in headers
+            elapsed, headers, body = ask({**trip, "start_gallons": 25 + step / 8 + shift})
+            assert "Age" not in headers and headers.get("X-Cache") != "HIT"
+            assert json.loads(body)["meta"]["routing_calls"] == 0
             known.append(elapsed)
-    for _ in range(50):
+    for number in range(501):
         for trip in trips:
-            elapsed, headers, _ = ask({**trip, "start_gallons": 20})
-            if "Age" in headers:  # every worker has its own memory, so a few are not repeats
-                repeated.append(elapsed)
+            elapsed, headers, _ = ask({**trip, "start_gallons": 25 + shift})
+            if number == 0:  # it may have been pushed out by the 2,000 questions above
+                continue
+            assert "Age" in headers or headers.get("X-Cache") == "HIT"
+            repeated.append(elapsed)
 
     report("New route", new)
     report("  of which the routing call", routing)

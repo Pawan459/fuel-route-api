@@ -1,4 +1,6 @@
+import gzip
 import io
+import json
 import logging
 
 import httpx
@@ -92,30 +94,65 @@ def test_a_new_corridor_matches_the_stations_again(client, stations, osrm, setti
     assert considered() == 2
 
 
-def test_a_repeated_question_is_answered_from_memory(client, stations, osrm, monkeypatch):
-    def ask(encoding="gzip", accept="*/*", **params):
-        params = {"start": "Westtown, CO", "finish": "Easttown, KS", **params}
-        headers = {"accept-encoding": encoding, "accept": accept}
-        return client.get("/api/route/", params, headers=headers)
+def test_what_may_be_kept(client, stations, osrm):
+    def ask(**params):
+        return get(client, **{"start": "Westtown, CO", "finish": "Easttown, KS", **params})
 
-    first, second = ask(), ask()
-    assert "Age" not in first and "Age" not in second
-    monkeypatch.setattr("trips.views.plan_trip", None)  # planning again would fail
-    third = ask()
-    assert third.content == second.content  # compressed once
-    assert third["Content-Encoding"] == "gzip"
-    assert "Age" in third
-    indented = {"accept": "application/json; indent=4"}
-    for other in ({"start_gallons": 20}, {"encoding": "identity"}, indented):
-        with pytest.raises(TypeError):  # another question, or another form of the reply
-            ask(**other)
+    assert "Cache-Control" not in ask()  # it says that it made a routing call
+    assert ask()["Cache-Control"] == "public, max-age=3600, s-maxage=604800"
+    assert "Cache-Control" not in ask(finish="Springfield")  # an error
 
 
-def test_errors_are_not_kept(client, stations, osrm):
-    for _ in range(3):
-        response = get(client, start="Westtown, CO", finish="Springfield")
-        assert response.status_code == 400
-        assert "Age" not in response
+def test_compressed_and_plain_replies_say_the_same(client, stations, osrm):
+    def ask(encoding):
+        trip = {"start": "Westtown, CO", "finish": "Easttown, KS", "start_gallons": 10}
+        response = client.get("/api/route/", trip, headers={"accept-encoding": encoding})
+        assert int(response["Content-Length"]) == len(response.content)
+        return response
+
+    ask("gzip")  # the only one with a routing call
+    body = json.loads(gzip.decompress(ask("gzip").content))
+    plain = ask("identity").json()
+    assert "Content-Encoding" not in ask("identity")
+    for answer in (body, plain):
+        answer["meta"].pop("compute_ms")
+    assert body == plain
+    assert len(body["map"]["features"][0]["geometry"]["coordinates"]) >= 2
+
+
+def test_saved_routes_are_forgotten_oldest_first(client, stations, osrm, monkeypatch):
+    monkeypatch.setattr(routing, "MEMORY_ROUTES", 2)
+    for finish in ("Easttown, KS", "Neartown, KS", "Easttown, KS", "Boston, MA"):
+        get(client, start="Westtown, CO", finish=finish)
+    assert len(routing.memory) == 2
+    assert not any("-97.0" in key for key in routing.memory)  # Neartown was used longest ago
+    get(client, start="Westtown, CO", finish="Neartown, KS")
+    assert len(osrm) == 3  # it was still in the cache behind the memory
+
+
+def test_an_answer_does_not_need_redis(client, stations, osrm, settings):
+    settings.CACHES = {
+        **settings.CACHES,
+        "default": {
+            "BACKEND": "config.cache.SpareRedisCache",
+            "LOCATION": "redis://127.0.0.1:1",  # nothing listens there
+        },
+    }
+    for _ in range(2):
+        response = get(client, start="Westtown, CO", finish="Easttown, KS")
+        assert response.status_code == 200
+    assert len(osrm) == 1
+
+
+def test_calls_to_the_routing_server_take_turns(monkeypatch):
+    waits = []
+    monkeypatch.setattr(routing.time, "sleep", waits.append)
+    monkeypatch.setattr(routing.time, "monotonic", lambda: 100.0)
+    for _ in range(6):
+        routing.wait_for_turn()
+    assert waits == [0, 1, 2, 3, 4, 5]
+    with pytest.raises(routing.RoutingUnavailableError):
+        routing.wait_for_turn()
 
 
 def test_short_trip_buys_nothing(client, stations, osrm):

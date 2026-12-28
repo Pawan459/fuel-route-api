@@ -5,6 +5,9 @@ Pure Python: no Django, no network, so it can be tested against a brute-force so
 The idea: split the road into stretches, each driven on one station's fuel. A tank holds 500
 miles, so a station's fuel can drive any stretch within the 500 miles after it. The cheapest
 way to cover the road with such stretches is a shortest path. README.md has the proof.
+
+The path is worked out from the finish backwards, once for a road. The fuel in the tank at the
+start only decides where the first stretch begins, so any amount of it is then a quick lookup.
 """
 
 from bisect import bisect_left, bisect_right
@@ -39,52 +42,106 @@ class FuelGapError(Exception):
         super().__init__(f"No fuel between mile {mile:.0f} and mile {next_mile:.0f}")
 
 
-def plan_fuel(
-    stations: Iterable[Station],
-    trip_miles: float,
-    *,
-    start_miles: float,
-    range_miles: float,
-    mpg: float,
-    stop_cost: float = 0,
-) -> list[Purchase]:
-    """Return the purchases that minimise fuel cost + stop_cost * number of stops.
+class FuelPlanner:
+    """The cheapest plan for one road and one stop cost, whatever the tank holds at the start."""
 
-    start_miles is how far the fuel already in the tank goes. The tank may arrive empty.
-    """
-    if trip_miles <= start_miles:
-        return []
-    ahead = sorted((s for s in stations if s.mile < trip_miles), key=lambda s: (s.mile, -s.price))
-    cheapest_at = {s.mile: s for s in ahead}  # the last one at each mile, so the cheapest
+    def __init__(
+        self,
+        stations: Iterable[Station],
+        trip_miles: float,
+        *,
+        range_miles: float,
+        mpg: float,
+        stop_cost: float = 0,
+    ):
+        self.trip_miles, self.range_miles, self.mpg = trip_miles, range_miles, mpg
+        ahead = sorted(
+            (s for s in stations if s.mile < trip_miles), key=lambda s: (s.mile, -s.price)
+        )
+        cheapest_at = {s.mile: s for s in ahead}  # the last one at each mile, so the cheapest
+        self.stations = list(cheapest_at.values())
+        self.miles = list(cheapest_at)
 
-    # A stretch only needs to begin or end where a station appears or where a full tank runs out.
-    borders = {start_miles, trip_miles, *cheapest_at, *(m + range_miles for m in cheapest_at)}
-    road = sorted(mile for mile in borders if start_miles <= mile <= trip_miles)
+        # A stretch only needs to end where a station appears or where a full tank runs out.
+        borders = {trip_miles, *self.miles, *(m + range_miles for m in self.miles)}
+        self.road = road = sorted(mile for mile in borders if mile <= trip_miles)
+        # The best plan uses its stations in road order, so adding them from the last one to the
+        # first finds the lowest cost of getting from each border to the finish.
+        self.lowest = lowest = [inf] * (len(road) - 1) + [0.0]
+        self.use = [0] * len(road)  # the station whose fuel is burnt from each border on
+        self.ends: dict[int, int] = {}  # where the stretch from a border ends, once asked for
+        per_stop = stop_cost + TIE_BREAK
+        cheaper: list[int] = []  # stations ahead, each cheaper than all between it and here
+        for number in range(len(self.stations) - 1, -1, -1):
+            price = self.stations[number].price
+            while cheaper and self.stations[cheaper[-1]].price > price:
+                cheaper.pop()
+            first, end = self.reach(number, self.miles[number])
+            # Past a station that is not dearer, no stretch needs to begin with this one's fuel.
+            last = min(end, bisect_left(road, self.miles[cheaper[-1]])) if cheaper else end
+            cheaper.append(number)
+            per_mile = price / mpg
+            costs = [
+                c + per_mile * m for c, m in zip(lowest[last:end], road[last:end], strict=True)
+            ]
+            best = min(costs, default=inf)
+            for i in range(last - 1, first - 2, -1):
+                cost = per_stop + best - per_mile * road[i]
+                if cost < lowest[i]:
+                    lowest[i], self.use[i] = cost, number
+                best = min(best, lowest[i] + per_mile * road[i])
 
-    # The best plan uses its stations in road order, so adding them one by one finds it.
-    lowest = [0.0] + [inf] * (len(road) - 1)  # the lowest cost of getting to each border
-    last_stretch: dict[int, tuple[int, Station]] = {}  # border -> where it began, whose fuel
-    for station in cheapest_at.values():
-        first = bisect_left(road, station.mile)
-        end = bisect_right(road, station.mile + range_miles + EPSILON)
-        price_per_mile = station.price / mpg
-        cost, begin = inf, first  # of getting to border `i` with this station's fuel in use
-        for i in range(first, end - 1):
-            stop_here = lowest[i] + stop_cost + TIE_BREAK
-            if stop_here < cost:
-                cost, begin = stop_here, i
-            cost += price_per_mile * (road[i + 1] - road[i])
-            if cost < lowest[i + 1]:
-                lowest[i + 1], last_stretch[i + 1] = cost, (begin, station)
+    def reach(self, number: int, mile: float) -> tuple[int, int]:
+        """The borders after `mile` that this station's fuel reaches, as a slice of the road."""
+        limit = self.miles[number] + self.range_miles + EPSILON
+        return bisect_right(self.road, mile), bisect_right(self.road, limit)
 
-    if lowest[-1] == inf:
-        dry = max(mile for mile, cost in zip(road, lowest, strict=True) if cost < inf)
-        raise FuelGapError(dry, min((m for m in cheapest_at if m > dry), default=trip_miles))
+    def best_end(self, number: int, mile: float) -> tuple[float, int]:
+        """The lowest cost to the finish on this station's fuel first, and where that ends."""
+        first, end = self.reach(number, mile)
+        per_mile = self.stations[number].price / self.mpg
+        costs = [
+            cost + per_mile * (border - mile)
+            for cost, border in zip(self.lowest[first:end], self.road[first:end], strict=True)
+        ]
+        cost = min(costs, default=inf)
+        return cost, first + costs.index(cost) if costs else first
 
-    # Walk back from the finish, one stretch at a time.
-    purchases, here = [], len(road) - 1
-    while here > 0:
-        begin, station = last_stretch[here]
-        purchases.append(Purchase(station, (road[here] - road[begin]) / mpg))
-        here = begin
-    return purchases[::-1]
+    def plan(self, start_miles: float) -> list[Purchase]:
+        """The purchases that minimise fuel cost + stop_cost * number of stops.
+
+        start_miles is how far the fuel already in the tank goes. The tank may arrive empty.
+        """
+        if self.trip_miles <= start_miles:
+            return []
+        # Of the stations passed by then, one that is not cheaper than a later one is no use.
+        cost, number, end, price = inf, 0, 0, inf
+        for i in range(bisect_right(self.miles, start_miles) - 1, -1, -1):
+            if self.miles[i] + self.range_miles <= start_miles:
+                break
+            if self.stations[i].price < price:
+                price = self.stations[i].price
+                total, border = self.best_end(i, start_miles)
+                if total < cost:
+                    cost, number, end = total, i, border
+        if cost == inf:
+            raise self.gap(start_miles)
+
+        purchases, here = [], start_miles
+        while True:
+            gallons = (self.road[end] - here) / self.mpg
+            purchases.append(Purchase(self.stations[number], gallons))
+            here = self.road[end]
+            if here == self.trip_miles:
+                return purchases
+            number = self.use[end]
+            if end not in self.ends:
+                self.ends[end] = self.best_end(number, here)[1]
+            end = self.ends[end]
+
+    def gap(self, reach: float) -> FuelGapError:
+        for mile in self.miles:
+            if mile > reach:
+                return FuelGapError(reach, mile)
+            reach = max(reach, mile + self.range_miles)
+        return FuelGapError(reach, self.trip_miles)

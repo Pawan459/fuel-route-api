@@ -15,6 +15,8 @@ class QuickGzipMiddleware:
     def __call__(self, request: HttpRequest) -> HttpResponse:
         response = self.get_response(request)
         patch_vary_headers(response, ["Accept-Encoding"])
+        if response.has_header("Content-Encoding"):
+            return response
         if len(response.content) > 500 and "gzip" in request.headers.get("Accept-Encoding", ""):
             response.content = gzip.compress(response.content, compresslevel=1, mtime=0)
             response["Content-Encoding"] = "gzip"

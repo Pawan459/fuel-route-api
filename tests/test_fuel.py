@@ -5,7 +5,7 @@ from math import inf
 
 import pytest
 
-from trips.fuel import FuelGapError, Station, plan_fuel
+from trips.fuel import FuelGapError, FuelPlanner, Station
 
 
 def brute_force(stations, trip, start, tank, stop_cost):
@@ -55,13 +55,13 @@ def test_matches_brute_force_on_random_trips():
             for i in range(rng.randint(0, 14))
         ]
         expected = brute_force(stations, trip, start, tank, stop_cost)
-        options = {"start_miles": start, "range_miles": tank, "mpg": 1, "stop_cost": stop_cost}
+        planner = FuelPlanner(stations, trip, range_miles=tank, mpg=1, stop_cost=stop_cost)
         if expected == inf:
             with pytest.raises(FuelGapError):
-                plan_fuel(stations, trip, **options)
+                planner.plan(start)
             impossible += 1
         else:
-            plan = plan_fuel(stations, trip, **options)
+            plan = planner.plan(start)
             assert drive(plan, trip, start, tank, stop_cost) == pytest.approx(expected)
             if stop_cost == 0:
                 # Many plans can share the lowest price. A tiny stop cost counts the stops of the
@@ -74,15 +74,9 @@ def test_matches_brute_force_on_random_trips():
 
 
 def plan(stations, trip, start=500, stop_cost=0):
-    purchases = plan_fuel(
-        [Station(*s) for s in stations],
-        trip,
-        start_miles=start,
-        range_miles=500,
-        mpg=10,
-        stop_cost=stop_cost,
-    )
-    return [(p.station.mile, round(p.gallons, 6)) for p in purchases]
+    road = [Station(*s) for s in stations]
+    planner = FuelPlanner(road, trip, range_miles=500, mpg=10, stop_cost=stop_cost)
+    return [(p.station.mile, round(p.gallons, 6)) for p in planner.plan(start)]
 
 
 def test_buys_only_enough_to_reach_a_cheaper_station():

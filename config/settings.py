@@ -20,7 +20,6 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").sp
 INSTALLED_APPS = ["rest_framework", "trips"]
 
 MIDDLEWARE = [
-    "django.middleware.cache.CacheMiddleware",  # first, so a repeated question skips all the rest
     "django.middleware.security.SecurityMiddleware",
     "config.middleware.QuickGzipMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -43,24 +42,29 @@ DATABASES = {
     }
 }
 
-# Routes are cached on disk, so they survive a restart and are shared by all workers.
-CACHES = {
-    "default": {
+# Saved routes: in Redis if there is one, so that several servers share them, otherwise on disk.
+# Both survive a restart. Each server also keeps the last ones in memory: see trips/routing.py.
+REDIS_URL = os.environ.get("REDIS_URL")
+ROUTE_CACHE = (
+    {
+        "BACKEND": "config.cache.SpareRedisCache",
+        "LOCATION": REDIS_URL,
+        "OPTIONS": {"socket_connect_timeout": 0.2, "socket_timeout": 0.5},
+    }
+    if REDIS_URL
+    else {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": BASE_DIR / ".cache",
-        "TIMEOUT": 7 * 24 * 60 * 60,
         "OPTIONS": {"MAX_ENTRIES": 1000},
-    },
-    # Finished replies, already compressed, in the memory of each worker.
-    "replies": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "replies",
-        "OPTIONS": {"MAX_ENTRIES": 500},
-    },
+    }
+)
+CACHES = {
+    "default": {**ROUTE_CACHE, "TIMEOUT": 7 * 24 * 60 * 60},
 }
-CACHE_MIDDLEWARE_ALIAS = "replies"
-CACHE_MIDDLEWARE_SECONDS = 0  # keep only a reply that sets its own max-age: see RouteView
+
+# How long a finished answer may be kept: by the browser, and by nginx or a CDN in front of the app.
 REPLY_SECONDS = 60 * 60
+SHARED_REPLY_SECONDS = 7 * 24 * 60 * 60  # as long as a route is saved
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],

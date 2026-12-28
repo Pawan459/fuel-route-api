@@ -1,0 +1,8 @@
+**
+!pyproject.toml
+!uv.lock
+!manage.py
+!config
+!trips
+!data
+**/__pycache__

@@ -9,13 +9,17 @@ from typing import Any
 from django.conf import settings
 
 from .errors import NoPlanError, PlaceError
-from .fuel import FuelGapError, plan_fuel
+from .fuel import FuelGapError, Purchase
 from .places import Location, resolve
+from .reply import Fragment
 from .routing import Route, get_route
 from .stations import all_stations
 
 
-def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -> dict[str, Any]:
+def plan_trip(
+    start: str, finish: str, start_gallons: float, stop_cost: float
+) -> tuple[dict[str, Any], Fragment]:
+    """The answer, and the line of the road that belongs in its map."""
     began = time.perf_counter()
     all_stations()  # says so if the data is not loaded; otherwise no place would be found
     origin, destination = resolve(start, "start"), resolve(finish, "finish")
@@ -23,12 +27,12 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
         raise PlaceError("The start and the finish are the same place.", "same_place")
     route, network_seconds = get_route((origin.lat, origin.lon), (destination.lat, destination.lon))
     stops = choose_stops(route, start_gallons, stop_cost)
-    lowest = choose_stops(route, start_gallons, 0) if stop_cost else stops
+    strict = route.planner(0).plan(start_gallons * settings.MILES_PER_GALLON)
 
     starting_fuel = value_of_starting_fuel(route, start_gallons)
     gallons_burned = route.miles / settings.MILES_PER_GALLON
     total_ms = (time.perf_counter() - began) * 1000
-    return {
+    answer = {
         "summary": summarise(stops, gallons_burned, start_gallons, starting_fuel),
         "start": asdict(origin),
         "finish": asdict(destination),
@@ -41,11 +45,14 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
             "start_gallons": start_gallons,
             "starting_fuel": starting_fuel,
             "total_cost_with_starting_fuel": round(total_cost(stops) + starting_fuel["worth"], 2),
-            "lowest_possible": {"total_cost": total_cost(lowest), "stops": len(lowest)},
+            "lowest_possible": {
+                "total_cost": round(sum(bill(p)[1] for p in strict), 2),
+                "stops": len(strict),
+            },
         },
         "fuel_stops": stops,
         "last_leg_miles": round(route.miles - (stops[-1]["mile"] if stops else 0), 1),
-        "map": geojson(route, origin, destination, stops),
+        "map": geojson(origin, destination, stops),
         "meta": {
             "routing_calls": int(network_seconds > 0),
             "routing_ms": round(network_seconds * 1000, 1),
@@ -54,20 +61,14 @@ def plan_trip(start: str, finish: str, start_gallons: float, stop_cost: float) -
             "attribution": "Route: OSRM. Map data: © OpenStreetMap contributors (ODbL).",
         },
     }
+    return answer, route.line
 
 
 def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[dict[str, Any]]:
     """The fuel plan as the response shows it, or NoPlanError if the tank would run dry."""
     mpg = settings.MILES_PER_GALLON
     try:
-        purchases = plan_fuel(
-            route.stations,
-            route.miles,
-            start_miles=start_gallons * mpg,
-            range_miles=settings.VEHICLE_RANGE_MILES,
-            mpg=mpg,
-            stop_cost=stop_cost,
-        )
+        purchases = route.planner(stop_cost).plan(start_gallons * mpg)
     except FuelGapError as gap:
         last = max((s.mile for s in route.stations if s.mile <= gap.mile), default=0)
         needed = ceil(gap.next_mile / mpg)
@@ -86,8 +87,7 @@ def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[d
         station = purchase.station.info
         mile = purchase.station.mile
         range_left -= mile - previous_mile
-        # Round first, multiply second, so that the printed numbers add up to the cent.
-        gallons = round(purchase.gallons, 3)
+        gallons, cost = bill(purchase)
         stops.append(
             {
                 "number": number,
@@ -99,7 +99,7 @@ def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[d
                 "lon": station["lon"],
                 "price_per_gallon": station["price"],
                 "gallons": gallons,
-                "cost": round(gallons * station["price"], 2),
+                "cost": cost,
                 "mile": round(mile, 1),
                 "leg_miles": round(mile - previous_mile, 1),
                 "range_left_on_arrival": abs(round(range_left, 1)),  # abs: -0.0 becomes 0.0
@@ -111,16 +111,21 @@ def choose_stops(route: Route, start_gallons: float, stop_cost: float) -> list[d
     return stops
 
 
+def bill(purchase: Purchase) -> tuple[float, float]:
+    """Gallons and dollars. Rounded first, multiplied second, so that the printed numbers add up."""
+    gallons = round(purchase.gallons, 3)
+    return gallons, round(gallons * purchase.station.price, 2)
+
+
 def value_of_starting_fuel(route: Route, start_gallons: float) -> dict[str, Any]:
     """The fuel in the tank at the start is not bought on the trip, so it is not in total_cost.
 
     Its worth is shown beside it, at the median price of the stations this trip can use.
     """
     used = round(min(start_gallons, route.miles / settings.MILES_PER_GALLON), 3)
-    prices = [s.price for s in route.stations]
-    if not prices:
-        prices = [s["price"] for town in all_stations()[0] for s in town]
-    price = round(median(prices), 3)
+    price = route.median_price
+    if price is None:
+        price = round(median(s["price"] for town in all_stations()[0] for s in town), 3)
     return {
         "gallons_used": used,
         "price_assumed": price,
@@ -156,9 +161,7 @@ def summarise(
     return text
 
 
-def geojson(
-    route: Route, start: Location, finish: Location, stops: list[dict[str, Any]]
-) -> dict[str, Any]:
+def geojson(start: Location, finish: Location, stops: list[dict[str, Any]]) -> dict[str, Any]:
     """A FeatureCollection that any map tool can draw. GeoJSON puts longitude first."""
 
     def feature(kind: str, geometry: str, coordinates: Any, **properties: Any) -> dict[str, Any]:
@@ -171,7 +174,7 @@ def geojson(
     return {
         "type": "FeatureCollection",
         "features": [
-            feature("route", "LineString", route.line),
+            feature("route", "LineString", None),  # reply.render() puts the line in
             feature("start", "Point", [start.lon, start.lat], label=start.label),
             feature("finish", "Point", [finish.lon, finish.lat], label=finish.label),
             *(feature("fuel_stop", "Point", [s["lon"], s["lat"]], **s) for s in stops),

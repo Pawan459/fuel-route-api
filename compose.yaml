@@ -1,0 +1,46 @@
+# docker compose up --build --wait     then http://127.0.0.1:8000
+#
+#   nginx   keeps finished answers in memory: a repeated question never reaches Python
+#   app     Django: plans on routes that it keeps in memory
+#   redis   the saved routes: they survive a restart and can be shared by several apps
+name: fuel-route-api
+
+services:
+  nginx:
+    image: nginx:1.31-alpine
+    ports: ["127.0.0.1:${PORT:-8000}:8000"]
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro", "answers:/var/cache/nginx"]
+    read_only: true
+    tmpfs: ["/run"]
+    depends_on: {app: {condition: service_healthy}}
+    healthcheck: {test: "wget -qO /dev/null http://127.0.0.1:8000/", interval: 5s, start_interval: 500ms, start_period: 20s}
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: {redis: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD, .venv/bin/python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/')"]
+      interval: 10s
+      start_interval: 500ms
+      start_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # The least recently used routes go when the memory is full. Saved to disk once a minute.
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save 60 1
+    volumes: ["routes:/data"]
+    healthcheck: {test: redis-cli ping, interval: 5s, start_interval: 200ms, start_period: 10s}
+    restart: unless-stopped
+
+volumes:
+  answers:
+  routes:

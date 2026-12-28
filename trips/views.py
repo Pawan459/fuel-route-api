@@ -1,14 +1,16 @@
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.http import HttpResponse
 from django.urls import reverse
-from django.utils.cache import patch_cache_control, patch_vary_headers
+from django.utils.cache import patch_cache_control
 from rest_framework import serializers
+from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.request import Request
-from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .planner import plan_trip
+from .reply import render
 
 
 class TripQuery(serializers.Serializer):
@@ -26,17 +28,35 @@ class TripQuery(serializers.Serializer):
     )
 
 
+trip_query = TripQuery()  # one for all requests: making its fields takes longer than using them
+
+
+class JSONOnly(BaseContentNegotiation):
+    """There is only JSON, so there is nothing to work out from the Accept header."""
+
+    def select_parser(self, request, parsers):
+        return parsers[0]
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        return renderers[0], renderers[0].media_type
+
+
 class RouteView(APIView):
     """GET /api/route/?start=Dallas, TX&finish=Denver, CO"""
 
-    def get(self, request: Request) -> Response:
-        query = TripQuery(data=request.query_params)
-        query.is_valid(raise_exception=True)
-        plan = plan_trip(**query.validated_data)
-        page = f"{reverse('map')}?{urlencode(query.validated_data)}"
-        response = Response({"map_url": request.build_absolute_uri(page), **plan})
-        patch_vary_headers(response, ["Accept"])  # "indent=4" in it gives another reply
+    content_negotiation_class = JSONOnly
+
+    def get(self, request: Request) -> HttpResponse:
+        query = trip_query.run_validation(request.query_params)
+        plan, line = plan_trip(**query)
+        page = f"{reverse('map')}?{urlencode(query)}"
+        plan = {"map_url": request.build_absolute_uri(page), **plan}
+        gzip = "gzip" in request.headers.get("Accept-Encoding", "")
+        response = HttpResponse(render(plan, line, gzip), content_type="application/json")
+        if gzip:
+            response["Content-Encoding"] = "gzip"
         # A reply that made a routing call is not kept, so a repeated one never claims a call.
         if not plan["meta"]["routing_calls"]:
-            patch_cache_control(response, public=True, max_age=settings.REPLY_SECONDS)
+            keep = {"max_age": settings.REPLY_SECONDS, "s_maxage": settings.SHARED_REPLY_SECONDS}
+            patch_cache_control(response, public=True, **keep)
         return response
